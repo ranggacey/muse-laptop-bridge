@@ -1,0 +1,25 @@
+# Changelog
+
+## 1.1.0 — 2026-12-23
+
+- **Batch actions** (`POST /batch`, client `batch actions.json`): run up to
+  50 actions in one request; stops at the first failure and reports progress.
+- **Window list** (`GET /windows`, client `windows`): titles, bounds and the
+  active window, so Muse knows what is open before screenshotting.
+- **Mouse position** (`GET /mouse/position`, client `position`).
+- **Open app** (`POST /app/open`, client `open notepad`): plain app names
+  only, no shell, no paths.
+- **Clipboard** (`GET/POST /clipboard`, client `clipboard`): off by default;
+  enable with `--enable-clipboard` / `-EnableClipboard`.
+- **Screenshot region crop** (`?region=left,top,width,height`,
+  client `screenshot --region ...`) for zooming into small UI.
+- `/health` now reports `version` and `capabilities`.
+- Docs site with EN/ID translate toggle:
+  https://ranggacey.github.io/muse-laptop-bridge/
+
+## 1.0.0 — 2026-12-23
+
+- SSH terminal mode (Windows OpenSSH, key-only, Tailscale-only firewall).
+- GUI computer-use agent: screenshot, mouse, keyboard over Tailscale with
+  bearer-token auth, pause/resume, audit log and PyAutoGUI failsafe.
+- Live-tested on a real Windows laptop (screenshot → click → type → verify).

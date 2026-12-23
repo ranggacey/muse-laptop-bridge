@@ -46,6 +46,8 @@ from typing import Any
 
 MAX_BODY_BYTES = 64 * 1024
 MAX_TYPE_CHARS = 10_000
+VERSION = "1.1.0"
+APP_RE = re.compile(r"^[A-Za-z0-9 ._\-]{1,64}(\.exe)?$")
 KEY_RE = re.compile(r"^[a-z0-9_+\- ]{1,24}$")
 
 # 1x1 transparent PNG, used by the dry-run backend.
@@ -86,7 +88,7 @@ class DryRunBackend:
     def screen_size(self) -> tuple[int, int]:
         return self.width, self.height
 
-    def screenshot(self, max_width: int, fmt: str) -> tuple[bytes, int, int]:
+    def screenshot(self, max_width: int, fmt: str, region=None) -> tuple[bytes, int, int]:
         self.actions.append({"action": "screenshot", "max_width": max_width, "format": fmt})
         return _DRY_PNG, 1, 1
 
@@ -116,6 +118,23 @@ class DryRunBackend:
     def hotkey(self, keys: list[str]) -> None:
         self.actions.append({"action": "hotkey", "keys": keys})
 
+    def position(self) -> tuple[int, int]:
+        return self.width // 2, self.height // 2
+
+    def windows(self) -> list[dict[str, Any]]:
+        return [{"title": "Dry Run Window", "active": True,
+                 "left": 0, "top": 0, "width": self.width, "height": self.height}]
+
+    def clipboard_get(self) -> str:
+        return getattr(self, "_clipboard", "")
+
+    def clipboard_set(self, text: str) -> None:
+        self._clipboard = text
+        self.actions.append({"action": "clipboard_set", "chars": len(text)})
+
+    def open_app(self, app: str) -> None:
+        self.actions.append({"action": "open_app", "app": app})
+
 
 class PyAutoGuiBackend:
     """Real desktop backend (Windows/macOS/Linux) via PyAutoGUI + mss."""
@@ -135,7 +154,7 @@ class PyAutoGuiBackend:
         size = self.gui.size()
         return int(size.width), int(size.height)
 
-    def screenshot(self, max_width: int, fmt: str) -> tuple[bytes, int, int]:
+    def screenshot(self, max_width: int, fmt: str, region=None) -> tuple[bytes, int, int]:
         try:
             import mss  # type: ignore
             from PIL import Image  # type: ignore
@@ -144,7 +163,11 @@ class PyAutoGuiBackend:
                 "mss/Pillow not installed. Run: pip install -r requirements-agent.txt"
             ) from exc
         with getattr(mss, 'MSS', mss.mss)() as sct:
-            shot = sct.grab(sct.monitors[1])  # primary monitor
+            if region:
+                left, top, width, height = region
+                shot = sct.grab({"left": left, "top": top, "width": width, "height": height})
+            else:
+                shot = sct.grab(sct.monitors[1])  # primary monitor
             image = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
         if image.width > max_width:
             ratio = max_width / image.width
@@ -197,6 +220,44 @@ class PyAutoGuiBackend:
     def hotkey(self, keys: list[str]) -> None:
         self.gui.hotkey(*keys)
 
+    def position(self) -> tuple[int, int]:
+        pos = self.gui.position()
+        return int(pos.x), int(pos.y)
+
+    def windows(self) -> list[dict[str, Any]]:
+        try:
+            import pygetwindow as gw  # type: ignore
+        except ImportError:
+            return []
+        active = gw.getActiveWindow()
+        out = []
+        for win in gw.getAllWindows():
+            title = (win.title or "").strip()
+            if not title or win.width <= 0 or win.height <= 0:
+                continue
+            out.append({
+                "title": title,
+                "active": bool(active and win._hWnd == active._hWnd),
+                "left": int(win.left), "top": int(win.top),
+                "width": int(win.width), "height": int(win.height),
+                "minimized": bool(win.isMinimized),
+            })
+        out.sort(key=lambda w: not w["active"])
+        return out[:50]
+
+    def clipboard_get(self) -> str:
+        import pyperclip  # type: ignore
+        return pyperclip.paste() or ""
+
+    def clipboard_set(self, text: str) -> None:
+        import pyperclip  # type: ignore
+        pyperclip.copy(text)
+
+    def open_app(self, app: str) -> None:
+        import subprocess
+        # Plain app names / .exe only (validated by APP_RE): no shell, no paths.
+        subprocess.Popen([app], shell=False)
+
 
 class AgentState:
     def __init__(self, backend: Any, token: str, audit_log: Path | None,
@@ -228,7 +289,7 @@ def validate_key(key: Any) -> str:
 
 def make_handler(state: AgentState):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "MuseLaptopBridge/1.0"
+        server_version = f"MuseLaptopBridge/{VERSION}"
         protocol_version = "HTTP/1.1"
 
         # -- helpers -----------------------------------------------------
@@ -273,12 +334,32 @@ def make_handler(state: AgentState):
                     width, height = state.backend.screen_size()
                     return self._send_json(200, {
                         "ok": True,
+                        "version": VERSION,
+                        "capabilities": ["screenshot", "screenshot_region", "mouse",
+                                         "keyboard", "batch", "windows", "position",
+                                         "open_app"]
+                        + (["clipboard"] if state.enable_clipboard else []),
                         "paused": state.paused,
                         "screen": {"width": width, "height": height},
                         "uptime_seconds": int(time.time() - state.started_at),
                     })
                 if path == "/screenshot":
                     return self._screenshot()
+                if path == "/mouse/position":
+                    x, y = state.backend.position()
+                    width, height = state.backend.screen_size()
+                    return self._send_json(200, {
+                        "ok": True, "x": x, "y": y,
+                        "normalized": {"x": round(x / max(width - 1, 1) * 1000),
+                                       "y": round(y / max(height - 1, 1) * 1000)}})
+                if path == "/windows":
+                    return self._send_json(200, {"ok": True, "windows": state.backend.windows()})
+                if path == "/clipboard":
+                    if not state.enable_clipboard:
+                        return self._send_json(403, {"error": "clipboard disabled; start agent with --enable-clipboard"})
+                    text = state.backend.clipboard_get()
+                    state.audit("clipboard_get", {"chars": len(text)})
+                    return self._send_json(200, {"ok": True, "text": text})
                 return self._send_json(404, {"error": "not found"})
             except Exception as exc:  # keep the agent alive on bad input
                 return self._send_json(400, {"error": str(exc)})
@@ -304,7 +385,16 @@ def make_handler(state: AgentState):
             fmt = query.get("format", ["png"])[0].lower()
             if fmt not in ("png", "jpeg"):
                 raise ValueError("format must be png or jpeg")
-            image, img_w, img_h = state.backend.screenshot(max_width, fmt)
+            region = None
+            if "region" in query:
+                parts = [int(v) for v in query["region"][0].split(",")]
+                if len(parts) != 4:
+                    raise ValueError("region must be left,top,width,height (pixels)")
+                sw, sh = state.backend.screen_size()
+                left = int(clamp(parts[0], 0, sw - 1)); top = int(clamp(parts[1], 0, sh - 1))
+                region = (left, top, int(clamp(parts[2], 1, sw - left)),
+                          int(clamp(parts[3], 1, sh - top)))
+            image, img_w, img_h = state.backend.screenshot(max_width, fmt, region)
             width, height = state.backend.screen_size()
             state.audit("screenshot", {"format": fmt, "max_width": max_width})
             self.send_response(200)
@@ -371,6 +461,22 @@ def make_handler(state: AgentState):
                     raise ValueError("hotkey needs 1-5 keys")
                 backend.hotkey(keys)
                 state.audit("hotkey", {"keys": keys})
+            elif path == "/clipboard":
+                if not state.enable_clipboard:
+                    return self._send_json(403, {"error": "clipboard disabled; start agent with --enable-clipboard"})
+                text = data["text"]
+                if not isinstance(text, str) or len(text) > MAX_TYPE_CHARS:
+                    raise ValueError(f"text must be a string up to {MAX_TYPE_CHARS} chars")
+                backend.clipboard_set(text)
+                state.audit("clipboard_set", {"chars": len(text)})
+            elif path == "/app/open":
+                app = data["app"]
+                if not isinstance(app, str) or not APP_RE.match(app):
+                    raise ValueError("app must be a plain app name or .exe, no paths or shell syntax")
+                backend.open_app(app)
+                state.audit("open_app", {"app": app})
+            elif path == "/batch":
+                return self._batch(data)
             elif path == "/wait":
                 seconds = float(clamp(float(data.get("seconds", 1)), 0, 30))
                 time.sleep(seconds)
@@ -379,6 +485,47 @@ def make_handler(state: AgentState):
                 return self._send_json(404, {"error": "not found"})
 
             return self._send_json(200, {"ok": True})
+
+        def _batch(self, data: dict[str, Any]) -> None:
+            """Run a sequence of actions in one request (fewer round trips).
+
+            Body: {"actions": [{"action": "click", "x": 500, "y": 500},
+                               {"action": "type", "text": "hi"}, ...]}
+            Stops at the first failure and reports how many completed.
+            """
+            actions = data.get("actions")
+            if not isinstance(actions, list) or not 1 <= len(actions) <= 50:
+                raise ValueError("actions must be a list of 1-50 items")
+            routes = {
+                "move": "/mouse/move", "click": "/mouse/click",
+                "drag": "/mouse/drag", "scroll": "/mouse/scroll",
+                "type": "/keyboard/type", "press": "/keyboard/press",
+                "hotkey": "/keyboard/hotkey", "wait": "/wait",
+                "open_app": "/app/open",
+            }
+            done = 0
+            for item in actions:
+                if not isinstance(item, dict) or item.get("action") not in routes:
+                    return self._send_json(400, {
+                        "ok": False, "completed": done,
+                        "error": f"unknown action: {item.get('action') if isinstance(item, dict) else item!r}"})
+                payload = {k: v for k, v in item.items() if k != "action"}
+                # Reuse single-action dispatch without its HTTP response by
+                # capturing _send_json output.
+                captured: dict[str, Any] = {}
+                original = self._send_json
+                self._send_json = lambda s, p: captured.update(status=s, payload=p)  # type: ignore
+                try:
+                    self._dispatch(routes[item["action"]], payload)
+                finally:
+                    self._send_json = original  # type: ignore
+                if captured.get("status") != 200:
+                    return self._send_json(captured.get("status", 400), {
+                        "ok": False, "completed": done,
+                        "error": captured.get("payload", {}).get("error", "action failed")})
+                done += 1
+            state.audit("batch", {"actions": done})
+            return self._send_json(200, {"ok": True, "completed": done})
 
     return Handler
 
@@ -400,7 +547,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--token-file", help="Read the token from this file instead.")
     parser.add_argument("--audit-log", help="Append action audit entries (JSONL) here.")
     parser.add_argument("--enable-clipboard", action="store_true",
-                        help="Reserved: enable clipboard endpoints (off by default).")
+                        help="Enable clipboard get/set endpoints (off by default).")
     parser.add_argument("--dry-run", action="store_true",
                         help="Record actions instead of controlling the desktop.")
     parser.add_argument("--allow-public-bind", action="store_true",

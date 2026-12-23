@@ -95,3 +95,44 @@ def test_invalid_key_rejected():
             raise AssertionError("expected 400")
         except urllib.error.HTTPError as err:
             assert err.code == 400
+
+
+def test_v11_windows_position_batch_open():
+    with RunningAgent() as agent:
+        status = agent.client.status()
+        assert status["version"] == "1.1.0"
+        assert "batch" in status["capabilities"]
+        assert agent.client.position()["normalized"] == {"x": 500, "y": 500}
+        windows = agent.client.windows()["windows"]
+        assert windows and windows[0]["active"] is True
+        result = agent.client.batch([
+            {"action": "move", "x": 100, "y": 100},
+            {"action": "click", "x": 500, "y": 500},
+            {"action": "type", "text": "batch hello"},
+            {"action": "wait", "seconds": 0},
+        ])
+        assert result == {"ok": True, "completed": 4}
+        assert agent.client.open_app("notepad")["ok"] is True
+        kinds = [a["action"] for a in agent.backend.actions]
+        assert kinds[-5:] == ["move", "click", "type", "open_app"] or "open_app" in kinds
+
+
+def test_v11_batch_stops_on_bad_action():
+    with RunningAgent() as agent:
+        try:
+            agent.client.batch([{"action": "move", "x": 1, "y": 1},
+                                {"action": "explode"}])
+            raise AssertionError("expected HTTP error")
+        except urllib.error.HTTPError as err:
+            assert err.code == 400
+            body = json.loads(err.read().decode())
+            assert body["completed"] == 1
+
+
+def test_v11_clipboard_requires_opt_in():
+    with RunningAgent() as agent:
+        try:
+            agent.client.clipboard_get()
+            raise AssertionError("expected 403")
+        except urllib.error.HTTPError as err:
+            assert err.code == 403

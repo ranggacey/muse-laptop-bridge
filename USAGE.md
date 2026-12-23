@@ -101,6 +101,12 @@ Muse sees in the screenshot regardless of the real resolution. Add
 | `hotkey <key> <key>...` | Key combination, e.g. `hotkey winleft r` |
 | `wait <seconds>` | Pause between actions |
 | `pause` / `resume` | Freeze / unfreeze all input actions |
+| `position` | Current mouse position (pixels + normalized) |
+| `windows` | Open windows with titles, bounds, active flag |
+| `open <app>` | Launch an app by plain name, e.g. `open notepad` |
+| `batch <actions.json>` | Run up to 50 actions in one request |
+| `clipboard [text]` | Read/set clipboard (agent needs `--enable-clipboard`) |
+| `screenshot f.png --region l,t,w,h` | Crop a region (pixels) for a closer look |
 
 ### Terminal mode (SSH)
 
@@ -237,6 +243,12 @@ dengan yang Muse lihat di screenshot, berapa pun resolusi aslinya. Tambahkan
 | `hotkey <tombol> <tombol>...` | Kombinasi tombol, mis. `hotkey winleft r` |
 | `wait <detik>` | Jeda antar aksi |
 | `pause` / `resume` | Bekukan / cairkan semua aksi input |
+| `position` | Posisi mouse sekarang (piksel + ternormalisasi) |
+| `windows` | Jendela terbuka: judul, batas, mana yang aktif |
+| `open <app>` | Buka aplikasi dari namanya, mis. `open notepad` |
+| `batch <actions.json>` | Jalankan sampai 50 aksi dalam satu request |
+| `clipboard [teks]` | Baca/isi clipboard (agen perlu `--enable-clipboard`) |
+| `screenshot f.png --region l,t,w,h` | Potong area (piksel) buat lihat lebih dekat |
 
 ### Mode terminal (SSH)
 

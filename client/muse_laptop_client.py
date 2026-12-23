@@ -69,10 +69,12 @@ class LaptopClient:
         _, _, body = self._request("GET", "/health")
         return json.loads(body.decode())
 
-    def screenshot(self, out_path: str, max_width: int = 1600, fmt: str = "png") -> dict:
-        _, headers, body = self._request(
-            "GET", f"/screenshot?max_width={max_width}&format={fmt}"
-        )
+    def screenshot(self, out_path: str, max_width: int = 1600, fmt: str = "png",
+                   region: str | None = None) -> dict:
+        query = f"/screenshot?max_width={max_width}&format={fmt}"
+        if region:
+            query += f"&region={region}"
+        _, headers, body = self._request("GET", query)
         with open(out_path, "wb") as handle:
             handle.write(body)
         return {
@@ -114,6 +116,27 @@ class LaptopClient:
     def wait(self, seconds: float) -> dict:
         return self._post("/wait", {"seconds": seconds})
 
+    def position(self) -> dict:
+        _, _, body = self._request("GET", "/mouse/position")
+        return json.loads(body.decode())
+
+    def windows(self) -> dict:
+        _, _, body = self._request("GET", "/windows")
+        return json.loads(body.decode())
+
+    def clipboard_get(self) -> dict:
+        _, _, body = self._request("GET", "/clipboard")
+        return json.loads(body.decode())
+
+    def clipboard_set(self, text: str) -> dict:
+        return self._post("/clipboard", {"text": text})
+
+    def open_app(self, app: str) -> dict:
+        return self._post("/app/open", {"app": app})
+
+    def batch(self, actions: list[dict]) -> dict:
+        return self._post("/batch", {"actions": actions})
+
     def pause(self) -> dict:
         return self._post("/pause", {})
 
@@ -130,6 +153,7 @@ def main(argv: list[str] | None = None) -> int:
     shot.add_argument("out")
     shot.add_argument("--max-width", type=int, default=1600)
     shot.add_argument("--format", choices=["png", "jpeg"], default="png")
+    shot.add_argument("--region", help="left,top,width,height in pixels")
 
     for name in ("move", "click"):
         cmd = sub.add_parser(name)
@@ -162,6 +186,14 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("pause")
     sub.add_parser("resume")
+    sub.add_parser("position")
+    sub.add_parser("windows")
+    clip = sub.add_parser("clipboard")
+    clip.add_argument("text", nargs="?", help="omit to read, provide to set")
+    open_cmd = sub.add_parser("open")
+    open_cmd.add_argument("app", help="plain app name, e.g. notepad or calc.exe")
+    batch = sub.add_parser("batch")
+    batch.add_argument("json_file", help="JSON file: list of actions, or - for stdin")
 
     args = parser.parse_args(argv)
     client = LaptopClient()
@@ -170,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "status":
             result = client.status()
         elif args.command == "screenshot":
-            result = client.screenshot(args.out, args.max_width, args.format)
+            result = client.screenshot(args.out, args.max_width, args.format, args.region)
         elif args.command == "move":
             result = client.move(args.x, args.y)
         elif args.command == "click":
@@ -189,8 +221,22 @@ def main(argv: list[str] | None = None) -> int:
             result = client.wait(args.seconds)
         elif args.command == "pause":
             result = client.pause()
-        else:
+        elif args.command == "resume":
             result = client.resume()
+        elif args.command == "position":
+            result = client.position()
+        elif args.command == "windows":
+            result = client.windows()
+        elif args.command == "clipboard":
+            result = client.clipboard_set(args.text) if args.text else client.clipboard_get()
+        elif args.command == "open":
+            result = client.open_app(args.app)
+        else:  # batch
+            raw = sys.stdin.read() if args.json_file == "-" else open(args.json_file).read()
+            actions = json.loads(raw)
+            if isinstance(actions, dict):
+                actions = actions["actions"]
+            result = client.batch(actions)
     except Exception as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

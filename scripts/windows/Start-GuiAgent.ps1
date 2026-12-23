@@ -17,7 +17,8 @@
 [CmdletBinding()]
 param(
     [int]$Port = 8765,
-    [switch]$DryRun
+    [switch]$DryRun,
+    [switch]$EnableClipboard
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,6 +59,7 @@ $agentArgs = @(
     '--audit-log', $auditLog
 )
 if ($DryRun) { $agentArgs += '--dry-run' }
+if ($EnableClipboard) { $agentArgs += '--enable-clipboard' }
 
 Write-Host "Starting GUI agent on http://${bind}:$Port (Ctrl+C to stop)"
 & python @agentArgs
