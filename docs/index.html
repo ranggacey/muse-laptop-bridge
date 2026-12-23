@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -288,7 +288,7 @@ document.querySelectorAll('.copy').forEach(btn=>{
 (function(){
   let lang = null;
   try{ lang = localStorage.getItem('mlb-lang'); }catch(e){}
-  if(!lang) lang = (navigator.language||'id').toLowerCase().startsWith('id') ? 'id' : 'en';
+  if(!lang) lang = 'en';
   setLang(lang);
 })();
 </script>
