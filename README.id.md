@@ -6,6 +6,7 @@ Windows, dan kontrol GUI penuh "computer use" (screenshot, mouse, keyboard)
 via agen kecil yang kamu jalankan sendiri. Tanpa port forwarding, tidak ada
 yang terbuka ke publik.
 
+> **Panduan penggunaan lengkap (Indonesia/English): [USAGE.md](USAGE.md)**
 > English: [README.md](README.md)
 
 ## Ini apa

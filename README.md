@@ -5,7 +5,7 @@ Let your Muse agent work directly on your own laptop over a private
 OpenSSH, and full GUI "computer use" (screenshot, mouse, keyboard) via a
 small agent you start yourself. No port forwarding, nothing public.
 
-> Bahasa Indonesia: [README.id.md](README.id.md)
+> Bahasa Indonesia: [README.id.md](README.id.md) · **Usage guide (EN/ID): [USAGE.md](USAGE.md)**
 
 ## What this is
 
