@@ -4,3 +4,4 @@ mss>=9.0.1
 Pillow>=10.0
 pyperclip>=1.8.2
 pystray>=0.19  # optional system-tray icon for the GUI app
+keyboard>=0.13  # optional global hotkeys (Ctrl+Alt+P/S)

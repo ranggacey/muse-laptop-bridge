@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.0 — 2026-12-23
+
+- **Presence**: Muse sets who is driving + task + current step
+  (`POST /task`, client `task "Fina" "title" "step"`); the pill shows it.
+- **Control**: big Stop button next to Pause, global hotkeys
+  Ctrl+Alt+P (pause) and Ctrl+Alt+S (stop) when `keyboard` is installed,
+  and a Chat button that opens muse.ai (chat stays on the web).
+- **Approval center**: `POST /approval {title, detail}` pops an
+  Approve/Deny dialog on the laptop and waits for the owner's decision
+  (timeout = denied). Client: `approval "title" "detail"`.
+
 ## 1.3.0 — 2026-12-23
 
 - **GUI app** (`agent/muse_laptop_gui.py`, now the default start mode):

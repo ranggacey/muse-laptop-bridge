@@ -46,7 +46,7 @@ from typing import Any
 
 MAX_BODY_BYTES = 64 * 1024
 MAX_TYPE_CHARS = 10_000
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 APP_RE = re.compile(r"^[A-Za-z0-9 ._\-]{1,64}(\.exe)?$")
 KEY_RE = re.compile(r"^[a-z0-9_+\- ]{1,24}$")
 
@@ -330,6 +330,8 @@ class AgentState:
         self.enable_clipboard = enable_clipboard
         self.paused = False
         self.listeners: list = []  # GUI app subscribes to audit events
+        self.task: dict = {}  # who is driving, what task, current step
+        self.approvals: dict = {}  # id -> {title, detail, event, decision}
         self.lock = threading.Lock()
         self.started_at = time.time()
 
@@ -405,9 +407,10 @@ def make_handler(state: AgentState):
                         "version": VERSION,
                         "capabilities": ["screenshot", "screenshot_region", "mouse",
                                          "keyboard", "batch", "windows", "position",
-                                         "open_app", "window_control", "desktop", "gui_app"]
+                                         "open_app", "window_control", "desktop", "gui_app", "task_status", "approval"]
                         + (["clipboard"] if state.enable_clipboard else []),
                         "paused": state.paused,
+                    "task": state.task,
                         "screen": {"width": width, "height": height},
                         "uptime_seconds": int(time.time() - state.started_at),
                     })
@@ -561,6 +564,33 @@ def make_handler(state: AgentState):
                     return self._send_json(404, {"error": "not found"})
                 backend.desktop(action)
                 state.audit(f"desktop_{action}", {})
+            elif path == "/task":
+                state.task = {
+                    "agent": str(data.get("agent", ""))[:60],
+                    "title": str(data.get("title", ""))[:120],
+                    "step": str(data.get("step", ""))[:160],
+                }
+                state.audit("task", state.task)
+                return self._send_json(200, {"ok": True, "task": state.task})
+            elif path == "/approval":
+                import secrets as _secrets
+                import threading as _threading
+                title = str(data.get("title", "Approve action?"))[:120]
+                detail = str(data.get("detail", ""))[:300]
+                timeout = min(float(data.get("timeout", 60)), 300)
+                approval_id = _secrets.token_hex(6)
+                entry = {"title": title, "detail": detail,
+                         "event": _threading.Event(), "decision": None}
+                state.approvals[approval_id] = entry
+                state.audit("approval_request", {"id": approval_id, "title": title})
+                entry["event"].wait(timeout)
+                decision = entry["decision"]
+                state.approvals.pop(approval_id, None)
+                state.audit("approval_decision",
+                            {"id": approval_id, "decision": decision or "timeout"})
+                return self._send_json(200, {"ok": True,
+                                             "approved": decision is True,
+                                             "decision": decision or "timeout"})
             elif path == "/batch":
                 return self._batch(data)
             elif path == "/wait":

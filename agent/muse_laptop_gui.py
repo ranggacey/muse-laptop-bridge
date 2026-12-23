@@ -48,6 +48,9 @@ ACTION_LABELS = {
     "open_app": "🚀 Open app",
     "clipboard_get": "📋 Clipboard read",
     "clipboard_set": "📋 Clipboard set",
+    "task": "🎯 Task updated",
+    "approval_request": "🛡 Asking permission",
+    "approval_decision": "🛡 Permission decided",
 }
 
 
@@ -95,7 +98,7 @@ class BridgeGui:
         self.root.attributes("-topmost", True)
         self.root.overrideredirect(True)
         self.root.configure(bg="#121722")
-        width, height = 340, 210
+        width, height = 360, 300
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         self.root.geometry(f"{width}x{height}+{sw - width - 18}+{sh - height - 58}")
 
@@ -111,6 +114,10 @@ class BridgeGui:
         tk.Button(header, text="—", command=self.root.withdraw, relief="flat",
                   bg="#121722", fg="#9aa6bd", font=("Segoe UI", 11)).pack(side="right")
 
+        self.task_label = tk.Label(self.root, text="No active task", fg="#9aa6bd",
+                                   bg="#121722", font=("Segoe UI", 9),
+                                   anchor="w", padx=12, wraplength=330, justify="left")
+        self.task_label.pack(fill="x", padx=12)
         self.status = tk.Label(self.root, text="Waiting for Muse…", fg="#e8ecf4",
                                bg="#171e2e", font=("Segoe UI", 12, "bold"),
                                anchor="w", padx=12, pady=10)
@@ -127,6 +134,12 @@ class BridgeGui:
                                    relief="flat", bg="#4f8cff", fg="white",
                                    font=("Segoe UI", 10, "bold"), padx=12, pady=4)
         self.pause_btn.pack(side="left")
+        tk.Button(bar, text="⏹ Stop", command=self._stop, relief="flat",
+                  bg="#e5484d", fg="white", font=("Segoe UI", 10, "bold"),
+                  padx=12, pady=4).pack(side="left", padx=(6, 0))
+        tk.Button(bar, text="💬 Chat", command=self._open_chat, relief="flat",
+                  bg="#22c3a6", fg="#0b0e14", font=("Segoe UI", 10, "bold"),
+                  padx=12, pady=4).pack(side="left", padx=(6, 0))
         tk.Label(bar, text=f"v{VERSION} · {host}:{port}", fg="#5b6a85",
                  bg="#121722", font=("Segoe UI", 8)).pack(side="right")
 
@@ -144,6 +157,16 @@ class BridgeGui:
         self.root.geometry(f"+{x}+{y}")
 
     # -- actions ----------------------------------------------------------
+    def _stop(self):
+        self.state.paused = True
+        self.pause_btn.config(text="▶ Resume")
+        self.status.config(text="⏹ Stopped by you")
+
+    def _open_chat(self):
+        # Chat lives on the web (muse.ai) - the bridge just opens it.
+        import webbrowser
+        webbrowser.open("https://muse.ai")
+
     def _toggle_pause(self):
         self.state.paused = not self.state.paused
         self.pause_btn.config(text="▶ Resume" if self.state.paused else "⏸ Pause")
@@ -170,6 +193,17 @@ class BridgeGui:
         ring.after(450, ring.destroy)
 
     def _poll(self):
+        task = self.state.task
+        if task:
+            who = task.get("agent") or "Muse"
+            line = f"{who} · {task.get('title', '')}"
+            if task.get("step"):
+                line += f"\n{task['step']}"
+            self.task_label.config(text=line)
+        for approval_id, entry in list(self.state.approvals.items()):
+            if not entry.get("shown"):
+                entry["shown"] = True
+                self._approval_popup(approval_id, entry)
         try:
             while True:
                 action, detail = self.events.get_nowait()
@@ -188,6 +222,38 @@ class BridgeGui:
         except queue.Empty:
             pass
         self.root.after(120, self._poll)
+
+    def _approval_popup(self, approval_id: str, entry: dict):
+        import tkinter as tk
+        popup = tk.Toplevel(self.root)
+        popup.title("Muse asks permission")
+        popup.attributes("-topmost", True)
+        popup.configure(bg="#171e2e")
+        popup.geometry("380x240+{}+{}".format(
+            self.root.winfo_screenwidth() - 420,
+            self.root.winfo_screenheight() - 610))
+        tk.Label(popup, text="🛡 " + entry["title"], fg="#e8ecf4", bg="#171e2e",
+                 font=("Segoe UI", 12, "bold"), wraplength=340,
+                 justify="left").pack(anchor="w", padx=16, pady=(14, 4))
+        if entry.get("detail"):
+            tk.Label(popup, text=entry["detail"], fg="#9aa6bd", bg="#171e2e",
+                     font=("Segoe UI", 10), wraplength=340,
+                     justify="left").pack(anchor="w", padx=16)
+        bar = tk.Frame(popup, bg="#171e2e")
+        bar.pack(side="bottom", fill="x", padx=16, pady=14)
+
+        def decide(value):
+            entry["decision"] = value
+            entry["event"].set()
+            popup.destroy()
+
+        tk.Button(bar, text="✕ Deny", command=lambda: decide(False),
+                  relief="flat", bg="#e5484d", fg="white",
+                  font=("Segoe UI", 11, "bold"), padx=18, pady=6).pack(side="left")
+        tk.Button(bar, text="✓ Approve", command=lambda: decide(True),
+                  relief="flat", bg="#22c3a6", fg="#0b0e14",
+                  font=("Segoe UI", 11, "bold"), padx=18, pady=6).pack(side="right")
+        popup.protocol("WM_DELETE_WINDOW", lambda: decide(False))
 
     # -- tray -------------------------------------------------------------
     def _start_tray(self):
@@ -224,6 +290,10 @@ class BridgeGui:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if sys.stdout is None or sys.stderr is None:  # pythonw: no console
+        log = open(Path.home() / "AppData/Local/MuseLaptopBridge/gui.log",
+                   "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = log
     parser = argparse.ArgumentParser(description="Muse Laptop Bridge GUI app")
     parser.add_argument("--host", default=os.environ.get("MUSE_LAPTOP_BIND", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=8765)

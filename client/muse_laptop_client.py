@@ -143,6 +143,13 @@ class LaptopClient:
     def desktop(self, action: str) -> dict:
         return self._post(f"/desktop/{action.replace('_', '-')}", {})
 
+    def task(self, agent: str, title: str, step: str = "") -> dict:
+        return self._post("/task", {"agent": agent, "title": title, "step": step})
+
+    def approval(self, title: str, detail: str = "", timeout: float = 60) -> dict:
+        return self._post("/approval", {"title": title, "detail": detail,
+                                        "timeout": timeout})
+
     def pause(self) -> dict:
         return self._post("/pause", {})
 
@@ -204,6 +211,11 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("desktop", "start-menu", "task-view", "desktop-folder",
                  "new-desktop", "close-desktop", "next-desktop", "prev-desktop"):
         sub.add_parser(name)
+    task = sub.add_parser("task")
+    task.add_argument("agent"); task.add_argument("title")
+    task.add_argument("step", nargs="?", default="")
+    approval = sub.add_parser("approval")
+    approval.add_argument("title"); approval.add_argument("detail", nargs="?", default="")
     batch = sub.add_parser("batch")
     batch.add_argument("json_file", help="JSON file: list of actions, or - for stdin")
 
@@ -241,6 +253,10 @@ def main(argv: list[str] | None = None) -> int:
             result = client.windows()
         elif args.command == "clipboard":
             result = client.clipboard_set(args.text) if args.text else client.clipboard_get()
+        elif args.command == "task":
+            result = client.task(args.agent, args.title, args.step)
+        elif args.command == "approval":
+            result = client.approval(args.title, args.detail)
         elif args.command == "open":
             result = client.open_app(args.app)
         elif args.command in ("focus", "close-app", "minimize", "maximize", "restore"):
