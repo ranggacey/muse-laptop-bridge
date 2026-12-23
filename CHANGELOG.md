@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.0 — 2026-12-23
+
+- **Bubble mode**: shrink the pill into a small round bubble (64px,
+  hand-drawn bridge icon + pulsing status dot) so it stops covering the
+  screen. Drag it anywhere, click to expand back with animation,
+  double-click the pill or the ● header button to shrink. Approvals
+  arriving while bubbled show a pulsing red badge; clicking the bubble
+  opens them. Bubble position is remembered for the session.
+
 ## 1.7.0 — 2026-12-23
 
 - **Qt GUI (PySide6)** replaces the tkinter pill: frameless rounded card

@@ -117,6 +117,7 @@ class BridgeGui:
     WIDTH = 372
     HEIGHT = 512
     COLLAPSED = 92
+    BUBBLE = 64  # round mini mode: icon + status dot, click to expand
 
     def __init__(self, state: AgentState, host: str, port: int, token_file: str | None):
         from PySide6.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve, QPoint
@@ -133,6 +134,9 @@ class BridgeGui:
         self.events: queue.Queue = queue.Queue()
         state.listeners.append(lambda a, d: self.events.put((a, d)))
         self.collapsed = False
+        self.bubble_mode = False
+        self._bubble_pos = None
+        self._pill_pos = None
         self._drag_offset = None
         self._pulse = 0
 
@@ -178,6 +182,11 @@ class BridgeGui:
         header.addLayout(titles); header.addStretch()
         self.dot = QLabel("●"); self.dot.setObjectName("dot")
         header.addWidget(self.dot)
+        bubble_btn = QPushButton("●"); bubble_btn.setObjectName("iconBtn")
+        bubble_btn.setFixedSize(30, 30)
+        bubble_btn.setToolTip("Shrink to round bubble")
+        bubble_btn.clicked.connect(self.to_bubble)
+        header.addWidget(bubble_btn)
         close_btn = QPushButton("✕"); close_btn.setObjectName("iconBtn")
         close_btn.setFixedSize(30, 30); close_btn.setToolTip("Hide to tray")
         close_btn.clicked.connect(self.hide_animated)
@@ -220,6 +229,7 @@ class BridgeGui:
         self._install_drag()
         QShortcut(QKeySequence("Esc"), self.win, self.hide_animated)
         self._tray(QSystemTrayIcon, QMenu, QIcon)
+        self._make_bubble(icon_path)
         self._ring = None
 
         timer = QTimer(self.win); timer.timeout.connect(self._poll); timer.start(120)
@@ -259,6 +269,9 @@ class BridgeGui:
         QPushButton#iconBtn { background: transparent; color: #8b98b4;
                               font-size: 14px; padding: 0; border-radius: 15px; }
         QPushButton#iconBtn:hover { background: #26314a; color: white; }
+        #bubble { background: #141a28; border: 2px solid #22c3a6; border-radius: 32px; }
+        #bubbleBadge { background: #e5484d; color: white; border-radius: 11px;
+                       font-size: 13px; font-weight: 800; }
         """
 
     def _button(self, text, icon_name, obj):
@@ -295,7 +308,7 @@ class BridgeGui:
             orig_release(event)
 
         def double(event):
-            self.toggle_collapse(); orig_dbl(event)
+            self.to_bubble(); orig_dbl(event)
 
         win.mousePressEvent, win.mouseMoveEvent = press, move
         win.mouseReleaseEvent, win.mouseDoubleClickEvent = release, double
@@ -308,6 +321,8 @@ class BridgeGui:
         return anim
 
     def show_animated(self):
+        if self.bubble_mode:
+            self.from_bubble(); return
         self.win.show(); self.win.raise_(); self.win.activateWindow()
         self._animate(b"pos", self.win.pos(), self.home_pos)
         self._animate(b"windowOpacity", self.win.windowOpacity(), 1.0, 260)
@@ -315,6 +330,102 @@ class BridgeGui:
     def hide_animated(self):
         anim = self._animate(b"windowOpacity", self.win.windowOpacity(), 0.0, 200)
         anim.finished.connect(self.win.hide)
+
+    # -- bubble (round mini) mode ------------------------------------------
+    def _make_bubble(self, icon_path):
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QPixmap
+        from PySide6.QtWidgets import (QWidget, QFrame, QLabel,
+                                       QGraphicsDropShadowEffect)
+        bubble = QWidget(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+                         | Qt.Tool)
+        bubble.setAttribute(Qt.WA_TranslucentBackground)
+        bubble.resize(self.BUBBLE + 32, self.BUBBLE + 32)
+        bubble.setToolTip("Muse Laptop Bridge — click to expand, drag to move")
+        disc = QFrame(bubble); disc.setObjectName("bubble")
+        disc.setGeometry(16, 16, self.BUBBLE, self.BUBBLE)
+        shadow = QGraphicsDropShadowEffect(disc)
+        shadow.setBlurRadius(28); shadow.setOffset(0, 6)
+        shadow.setColor(self._color(0, 0, 0, 180)); disc.setGraphicsEffect(shadow)
+        icon = QLabel(disc); icon.setGeometry(10, 10, 44, 44)
+        if icon_path:
+            icon.setPixmap(QPixmap(str(icon_path)).scaled(
+                44, 44, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.bubble_dot = QLabel("●", disc)
+        self.bubble_dot.setGeometry(44, 42, 18, 18)
+        self.bubble_dot.setStyleSheet("color: #22c3a6; font-size: 15px;")
+        self.bubble_badge = QLabel("!", disc)
+        self.bubble_badge.setObjectName("bubbleBadge")
+        self.bubble_badge.setGeometry(40, 2, 22, 22)
+        self.bubble_badge.setAlignment(Qt.AlignCenter)
+        self.bubble_badge.hide()
+        bubble.setStyleSheet(self._stylesheet())
+        screen = self.app.primaryScreen().availableGeometry()
+        self._bubble_pos = self.QPoint(screen.right() - self.BUBBLE - 64,
+                                       screen.bottom() - self.BUBBLE - 64)
+        bubble.move(self._bubble_pos)
+        bubble.hide()
+        self.bubble = bubble
+        self._install_bubble_drag()
+
+    def _install_bubble_drag(self):
+        bubble = self.bubble
+        state = {"offset": None, "start": None, "moved": False}
+
+        def press(event):
+            if event.button() == self.Qt.RightButton:
+                bubble.hide(); return
+            if event.button() == self.Qt.LeftButton:
+                state["offset"] = event.globalPosition().toPoint() - bubble.pos()
+                state["start"] = event.globalPosition().toPoint()
+                state["moved"] = False
+
+        def move(event):
+            if state["offset"] is not None and event.buttons() & self.Qt.LeftButton:
+                pos = event.globalPosition().toPoint()
+                if (pos - state["start"]).manhattanLength() > 6:
+                    state["moved"] = True
+                bubble.move(pos - state["offset"])
+                self._bubble_pos = bubble.pos()
+
+        def release(event):
+            was_click = state["offset"] is not None and not state["moved"]
+            state["offset"] = None
+            if was_click:
+                self.from_bubble()
+
+        bubble.mousePressEvent, bubble.mouseMoveEvent = press, move
+        bubble.mouseReleaseEvent = release
+
+    def to_bubble(self):
+        """Shrink the pill into the round bubble (animated crossfade)."""
+        if self.bubble_mode:
+            return
+        self.bubble_mode = True
+        self._pill_pos = self.win.pos()
+        self.bubble.move(self._bubble_pos)
+        self.bubble.setWindowOpacity(0.0); self.bubble.show(); self.bubble.raise_()
+        anim = self.QPropertyAnimation(self.bubble, b"windowOpacity")
+        anim.setDuration(260); anim.setStartValue(0.0); anim.setEndValue(1.0)
+        anim.setEasingCurve(self.QEasingCurve.OutCubic); anim.start()
+        self._bubble_anim = anim
+        self.hide_animated()
+
+    def from_bubble(self):
+        """Expand the bubble back into the full pill."""
+        self.bubble_mode = False
+        self.bubble_badge.hide()
+        self.bubble.hide()
+        if self._pill_pos is not None:
+            self.home_pos = self._pill_pos
+        self.win.move(self.home_pos)
+        self.win.show(); self.win.raise_(); self.win.activateWindow()
+        self._animate(b"windowOpacity", 0.0, 1.0, 260)
+        # approvals that arrived while bubbled pop now
+        for approval_id, entry in list(self.state.approvals.items()):
+            if not entry.get("shown"):
+                entry["shown"] = True
+                self._approval_popup(approval_id, entry)
 
     def toggle_collapse(self):
         self.collapsed = not self.collapsed
@@ -352,6 +463,13 @@ class BridgeGui:
         alpha = 140 + int(115 * abs(10 - self._pulse) / 10)
         color = "#e5484d" if self.state.paused else "#22c3a6"
         self.dot.setStyleSheet(f"color: {color}; font-size: {14 + alpha // 60}px;")
+        if getattr(self, "bubble_dot", None) is not None:
+            self.bubble_dot.setStyleSheet(
+                f"color: {color}; font-size: {13 + alpha // 80}px;")
+        if getattr(self, "bubble_badge", None) is not None and self.bubble_badge.isVisible():
+            self.bubble_badge.setStyleSheet(
+                "background: #e5484d; color: white; border-radius: 11px;"
+                f"font-size: {12 + alpha // 90}px; font-weight: 800;")
 
     def _flash_ring(self, x, y):
         from PySide6.QtCore import Qt, QPropertyAnimation
@@ -443,8 +561,11 @@ class BridgeGui:
             self.task_label.setText(line)
         for approval_id, entry in list(self.state.approvals.items()):
             if not entry.get("shown"):
-                entry["shown"] = True
-                self._approval_popup(approval_id, entry)
+                if self.bubble_mode:
+                    self.bubble_badge.show()  # click bubble to open approval
+                else:
+                    entry["shown"] = True
+                    self._approval_popup(approval_id, entry)
         while self.state.ui_events:
             event = self.state.ui_events.pop(0)
             if event == "show":
