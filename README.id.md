@@ -1,5 +1,9 @@
 # Muse Laptop Bridge
 
+[![Docs with EN/ID translate toggle](https://img.shields.io/badge/Docs-EN_%7C_ID_translate-4f8cff?style=for-the-badge)](https://ranggacey.github.io/muse-laptop-bridge/)
+[![English](https://img.shields.io/badge/English-README-555?style=for-the-badge)](README.md)
+[![Bahasa Indonesia](https://img.shields.io/badge/Bahasa-Indonesia-22c3a6?style=for-the-badge)](README.id.md)
+
 Bikin agen Muse kamu bisa kerja langsung di laptopmu sendiri lewat jaringan
 privat [Tailscale](https://tailscale.com/) — akses terminal via OpenSSH
 Windows, dan kontrol GUI penuh "computer use" (screenshot, mouse, keyboard)

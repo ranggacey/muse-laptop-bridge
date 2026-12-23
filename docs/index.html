@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Muse Laptop Bridge — Usage Guide / Panduan Penggunaan</title>
+<meta name="description" content="Let Muse control your Windows laptop: screenshot, mouse, keyboard and SSH terminal over Tailscale.">
+<style>
+  :root{
+    --bg:#0b0e14; --panel:#121722; --panel2:#171e2e; --line:#232c42;
+    --text:#e8ecf4; --muted:#9aa6bd; --accent:#4f8cff; --accent2:#22c3a6;
+    --code:#0d1119; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:radial-gradient(900px 500px at 80% -10%,#1b2a4d 0,transparent 60%),var(--bg);
+    color:var(--text);font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:920px;margin:0 auto;padding:0 20px 80px}
+  header{position:sticky;top:0;z-index:10;backdrop-filter:blur(10px);
+    background:rgba(11,14,20,.82);border-bottom:1px solid var(--line)}
+  .bar{max-width:920px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;gap:14px}
+  .logo{font-weight:700;letter-spacing:.2px}
+  .logo span{color:var(--accent2)}
+  .spacer{flex:1}
+  .lang{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px}
+  .lang button{border:0;background:transparent;color:var(--muted);font:600 13px/1 inherit;
+    padding:7px 16px;border-radius:999px;cursor:pointer;transition:.18s}
+  .lang button.active{background:var(--accent);color:#fff}
+  .gh{border:1px solid var(--line);background:var(--panel);color:var(--text);
+    padding:7px 14px;border-radius:999px;font-size:13px;font-weight:600}
+  .gh:hover{text-decoration:none;border-color:var(--accent)}
+  .hero{padding:64px 0 8px;text-align:center}
+  .hero h1{font-size:clamp(32px,6vw,52px);line-height:1.12;margin:0 0 14px}
+  .hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--accent),var(--accent2));
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  .hero p{color:var(--muted);max-width:640px;margin:0 auto;font-size:18px}
+  .badges{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:22px 0 6px}
+  .badge{font-size:12px;font-weight:700;letter-spacing:.4px;padding:5px 12px;border-radius:999px;
+    border:1px solid var(--line);background:var(--panel);color:var(--muted)}
+  .badge b{color:var(--accent2)}
+  section{margin-top:44px}
+  h2{font-size:26px;margin:0 0 6px}
+  h2 .num{color:var(--accent);font-size:15px;vertical-align:middle;margin-right:8px;
+    border:1px solid var(--line);border-radius:8px;padding:2px 8px;background:var(--panel)}
+  .sub{color:var(--muted);margin:0 0 18px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px}
+  .card h3{margin:0 0 8px;font-size:17px}
+  .card p{margin:0;color:var(--muted);font-size:15px}
+  .card .tag{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.6px;
+    color:var(--accent2);text-transform:uppercase;margin-bottom:10px}
+  ol.steps{list-style:none;counter-reset:s;padding:0;margin:0;display:grid;gap:14px}
+  ol.steps li{counter-increment:s;background:var(--panel);border:1px solid var(--line);
+    border-radius:var(--radius);padding:18px 20px 18px 64px;position:relative}
+  ol.steps li::before{content:counter(s);position:absolute;left:18px;top:16px;width:30px;height:30px;
+    border-radius:50%;background:var(--accent);color:#fff;font-weight:800;display:grid;place-items:center}
+  ol.steps h3{margin:2px 0 6px;font-size:16px}
+  ol.steps p{margin:0;color:var(--muted);font-size:15px}
+  .code{position:relative;background:var(--code);border:1px solid var(--line);
+    border-radius:10px;margin-top:12px}
+  .code pre{margin:0;padding:14px 16px;overflow-x:auto;font:13.5px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;color:#c9d6f2}
+  .copy{position:absolute;top:8px;right:8px;border:1px solid var(--line);background:var(--panel2);
+    color:var(--muted);font-size:12px;font-weight:600;padding:4px 10px;border-radius:7px;cursor:pointer}
+  .copy:hover{color:var(--text);border-color:var(--accent)}
+  code.inline{background:var(--panel2);border:1px solid var(--line);border-radius:6px;
+    padding:1px 6px;font:13px ui-monospace,Consolas,monospace;color:#c9d6f2}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);
+    border-radius:var(--radius);overflow:hidden;font-size:15px}
+  th,td{text-align:left;padding:11px 16px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:var(--panel2);font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted)}
+  tr:last-child td{border-bottom:0}
+  td:first-child{white-space:nowrap}
+  td code{font:13px ui-monospace,Consolas,monospace;color:#c9d6f2}
+  .note{border-left:3px solid var(--accent2);background:var(--panel);border-radius:0 var(--radius) var(--radius) 0;
+    padding:14px 18px;color:var(--muted);font-size:15px;margin-top:16px}
+  .note b{color:var(--text)}
+  ul.tight{margin:0;padding-left:20px;color:var(--muted)}
+  ul.tight li{margin:7px 0}
+  ul.tight b{color:var(--text)}
+  footer{margin-top:64px;padding-top:22px;border-top:1px solid var(--line);
+    color:var(--muted);font-size:14px;display:flex;gap:14px;flex-wrap:wrap}
+  @media(max-width:560px){td:first-child{white-space:normal}.hero{padding-top:42px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="logo">Muse <span>Laptop Bridge</span></div>
+    <div class="spacer"></div>
+    <div class="lang" role="group" aria-label="Language / Bahasa">
+      <button id="btn-id" onclick="setLang('id')">ID</button>
+      <button id="btn-en" onclick="setLang('en')">EN</button>
+    </div>
+    <a class="gh" href="https://github.com/ranggacey/muse-laptop-bridge">GitHub ↗</a>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="hero">
+    <h1 data-id="Muse memainkan laptopmu,<br><em>kayak memainkan web.</em>"
+        data-en="Muse drives your laptop,<br><em>like it drives the web.</em>"></h1>
+    <p data-id="Screenshot, mouse, keyboard, dan terminal SSH di laptop Windows kamu sendiri — lewat jaringan privat Tailscale. Tanpa port forwarding, tidak ada yang terbuka ke publik."
+       data-en="Screenshot, mouse, keyboard and an SSH terminal on your own Windows laptop — over a private Tailscale network. No port forwarding, nothing public."></p>
+    <div class="badges">
+      <span class="badge"><b>GUI</b> computer use</span>
+      <span class="badge"><b>SSH</b> terminal</span>
+      <span class="badge"><b>Tailscale</b> only</span>
+      <span class="badge"><b>MIT</b> license</span>
+    </div>
+  </div>
+
+  <section>
+    <h2><span class="num">01</span><span data-id="Dua mode" data-en="Two modes"></span></h2>
+    <p class="sub" data-id="Pola interaksinya sama seperti Muse di web: screenshot → putuskan → bertindak → screenshot lagi untuk verifikasi."
+       data-en="The loop is the same one Muse uses on the web: screenshot → decide → act → screenshot again to verify."></p>
+    <div class="grid">
+      <div class="card">
+        <span class="tag">GUI computer use</span>
+        <h3 data-id="Lihat layar, klik, ketik" data-en="See the screen, click, type"></h3>
+        <p data-id="Agen kecil di laptop mengambil screenshot dan menjalankan aksi mouse/keyboard. Koordinat 0–1000, jadi selalu cocok dengan yang Muse lihat."
+           data-en="A small agent on the laptop serves screenshots and runs mouse/keyboard actions. Coordinates are 0–1000, matching what Muse sees."></p>
+      </div>
+      <div class="card">
+        <span class="tag">Terminal</span>
+        <h3 data-id="Command line lewat SSH" data-en="Command line over SSH"></h3>
+        <p data-id="OpenSSH Server Windows, hanya key, hanya lewat Tailscale. Buat ngoding, mengelola file, dan menjalankan perintah."
+           data-en="Windows OpenSSH Server, key-only, Tailscale-only. For coding, file management and running commands."></p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">02</span><span data-id="Syarat" data-en="Requirements"></span></h2>
+    <p class="sub" data-id="Empat hal ini saja. Semuanya gratis."
+       data-en="Just these four things. All free."></p>
+    <div class="grid">
+      <div class="card"><h3>Windows 10/11</h3>
+        <p data-id="Laptop yang akan dikontrol Muse." data-en="The laptop Muse will control."></p></div>
+      <div class="card"><h3>Tailscale</h3>
+        <p data-id="Login di laptop dan di mesin Muse, tailnet yang sama."
+           data-en="Signed in on the laptop and on Muse's machine, same tailnet."></p></div>
+      <div class="card"><h3>Python 3.10+</h3>
+        <p data-id="Di laptop, untuk agen GUI." data-en="On the laptop, for the GUI agent."></p></div>
+      <div class="card"><h3 data-id="Akses Administrator" data-en="Administrator access"></h3>
+        <p data-id="Sekali saja, untuk firewall dan OpenSSH."
+           data-en="One time only, for the firewall and OpenSSH."></p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="num">03</span><span data-id="Mulai cepat — mode GUI" data-en="Quick start — GUI mode"></span></h2>
+    <p class="sub" data-id="Empat langkah, sekitar lima menit."
+       data-en="Four steps, about five minutes."></p>
+    <ol class="steps">
+      <li>
+        <h3 data-id="Clone dan install dependency di laptop" data-en="Clone and install dependencies on the laptop"></h3>
+        <div class="code"><button class="copy">Copy</button><pre>git clone https://github.com/ranggacey/muse-laptop-bridge.git
+cd muse-laptop-bridge
+pip install --user -r requirements-agent.txt</pre></div>
+      </li>
+      <li>
+        <h3 data-id="Buka firewall khusus Tailscale" data-en="Open the firewall for Tailscale only"></h3>
+        <p data-id="PowerShell sebagai Administrator. Port 8765 hanya menerima rentang Tailscale 100.64.0.0/10."
+           data-en="PowerShell as Administrator. Port 8765 only accepts the Tailscale range 100.64.0.0/10."></p>
+        <div class="code"><button class="copy">Copy</button><pre>powershell -ExecutionPolicy Bypass -File scripts\windows\Install-GuiAgentFirewall.ps1</pre></div>
+      </li>
+      <li>
+        <h3 data-id="Jalankan agennya" data-en="Start the agent"></h3>
+        <p data-id="Token acak dibuat otomatis di %LOCALAPPDATA%\MuseLaptopBridge\token.txt — berikan ke Muse sekali, lewat jalur privat. Jendela agen tetap terbuka menampilkan setiap aksi; Ctrl+C untuk berhenti."
+           data-en="A random token is created at %LOCALAPPDATA%\MuseLaptopBridge\token.txt — give it to Muse once, privately. The agent window stays open showing every action; Ctrl+C stops it."></p>
+        <div class="code"><button class="copy">Copy</button><pre>powershell -ExecutionPolicy Bypass -File scripts\windows\Start-GuiAgent.ps1</pre></div>
+      </li>
+      <li>
+        <h3 data-id="Arahkan Muse ke agen" data-en="Point Muse at the agent"></h3>
+        <div class="code"><button class="copy">Copy</button><pre>export MUSE_LAPTOP_URL=http://100.x.y.z:8765   # IP Tailscale laptop / laptop Tailscale IP
+export MUSE_LAPTOP_TOKEN=&lt;token&gt;
+
+python3 client/muse_laptop_client.py status
+python3 client/muse_laptop_client.py screenshot screen.png
+python3 client/muse_laptop_client.py click 500 500
+python3 client/muse_laptop_client.py type "Hello from Muse"</pre></div>
+      </li>
+    </ol>
+    <div class="note" data-id="<b>Sandbox Muse tidak bisa TCP langsung ke tailnet?</b> Teruskan port lewat SSH, lalu pakai <code class='inline'>http://127.0.0.1:18765</code> sebagai URL: <code class='inline'>ssh -L 18765:100.x.y.z:8765 user@100.x.y.z -N</code>"
+         data-en="<b>Muse's sandbox can't open direct TCP to your tailnet?</b> Forward the port through SSH and use <code class='inline'>http://127.0.0.1:18765</code> as the URL: <code class='inline'>ssh -L 18765:100.x.y.z:8765 user@100.x.y.z -N</code>"></div>
+  </section>
+
+  <section>
+    <h2><span class="num">04</span><span data-id="Mode terminal (SSH)" data-en="Terminal mode (SSH)"></span></h2>
+    <p class="sub" data-id="Di laptop, PowerShell sebagai Administrator:"
+       data-en="On the laptop, PowerShell as Administrator:"></p>
+    <div class="code"><button class="copy">Copy</button><pre>powershell -ExecutionPolicy Bypass -File scripts\windows\Install-OpenSsh.ps1
+powershell -ExecutionPolicy Bypass -File scripts\windows\Add-MusePublicKey.ps1 -PublicKey "ssh-ed25519 AAAA... muse"</pre></div>
+    <p class="sub" style="margin-top:16px" data-id="Di mesin Muse:"
+       data-en="On Muse's machine:"></p>
+    <div class="code"><button class="copy">Copy</button><pre>export LAPTOP_HOST=100.x.y.z
+export LAPTOP_USER=your-windows-user
+scripts/muse/check-laptop.sh
+scripts/muse/ssh-laptop.sh hostname</pre></div>
+  </section>
+
+  <section>
+    <h2><span class="num">05</span><span data-id="Perintah client" data-en="Client commands"></span></h2>
+    <p class="sub" data-id="Koordinat default 0–1000; tambahkan --pixel untuk piksel mentah."
+       data-en="Coordinates default to 0–1000; add --pixel for raw pixels."></p>
+    <table>
+      <tr><th data-id="Perintah" data-en="Command"></th><th data-id="Keterangan" data-en="Description"></th></tr>
+      <tr><td><code>status</code></td><td data-id="Kesehatan agen, ukuran layar, status pause" data-en="Health, screen size, paused state"></td></tr>
+      <tr><td><code>screenshot &lt;file.png&gt;</code></td><td data-id="Simpan screenshot (--max-width N)" data-en="Save a screenshot (--max-width N)"></td></tr>
+      <tr><td><code>move &lt;x&gt; &lt;y&gt;</code></td><td data-id="Gerakkan mouse" data-en="Move the mouse"></td></tr>
+      <tr><td><code>click &lt;x&gt; &lt;y&gt;</code></td><td data-id="Klik (--button right|middle, --double)" data-en="Click (--button right|middle, --double)"></td></tr>
+      <tr><td><code>drag &lt;x1&gt; &lt;y1&gt; &lt;x2&gt; &lt;y2&gt;</code></td><td data-id="Seret antar titik" data-en="Drag between two points"></td></tr>
+      <tr><td><code>scroll &lt;jumlah&gt;</code></td><td data-id="Scroll, negatif = ke bawah" data-en="Scroll, negative = down"></td></tr>
+      <tr><td><code>type "&lt;teks&gt;"</code></td><td data-id="Ketik teks, aman Unicode" data-en="Type text, Unicode safe"></td></tr>
+      <tr><td><code>press &lt;tombol&gt;</code></td><td data-id="Satu tombol: enter, esc, f5…" data-en="One key: enter, esc, f5…"></td></tr>
+      <tr><td><code>hotkey &lt;a&gt; &lt;b&gt;…</code></td><td data-id="Kombinasi, mis. hotkey winleft r" data-en="Combination, e.g. hotkey winleft r"></td></tr>
+      <tr><td><code>wait &lt;detik&gt;</code></td><td data-id="Jeda antar aksi" data-en="Pause between actions"></td></tr>
+      <tr><td><code>pause / resume</code></td><td data-id="Bekukan / cairkan semua input" data-en="Freeze / unfreeze all input"></td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2><span class="num">06</span><span data-id="Keamanan" data-en="Safety"></span></h2>
+    <p class="sub" data-id="Dirancang supaya kamu selalu pegang kendali."
+       data-en="Designed so you always stay in control."></p>
+    <ul class="tight">
+      <li data-id="<b>Hanya jaringan privat.</b> Firewall hanya menerima rentang Tailscale; agen menolak bind publik."
+          data-en="<b>Private network only.</b> The firewall accepts the Tailscale range only; the agent refuses public binds."></li>
+      <li data-id="<b>Token di setiap request</b>, dibandingkan constant-time, tidak pernah dicetak ke console — screenshot tidak bisa membocorkannya."
+          data-en="<b>Token on every request</b>, compared in constant time, never printed to the console — screenshots can't leak it."></li>
+      <li data-id="<b>Terlihat.</b> Agen berjalan di jendela console dan mencatat setiap aksi (koordinat &amp; tombol, tidak pernah teks ketikan)."
+          data-en="<b>Visible.</b> The agent runs in a console window and logs every action (coordinates &amp; keys, never typed text)."></li>
+      <li data-id="<b>Failsafe.</b> Banting mouse ke pojok layar untuk membatalkan aksi; pause membekukan input; Ctrl+C menghentikan agen."
+          data-en="<b>Failsafe.</b> Slam the mouse into a corner to abort; pause freezes input; Ctrl+C stops the agent."></li>
+      <li data-id="<b>Batasan.</b> Monitor utama saja; tanpa audio/webcam/transfer file di mode GUI; UAC dan lock screen tidak bisa dikontrol."
+          data-en="<b>Limits.</b> Primary monitor only; no audio/webcam/file transfer in GUI mode; UAC and lock screen can't be controlled."></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2><span class="num">07</span><span data-id="Pemecahan masalah" data-en="Troubleshooting"></span></h2>
+    <table>
+      <tr><th data-id="Gejala" data-en="Symptom"></th><th data-id="Solusi" data-en="Fix"></th></tr>
+      <tr><td><code>Connection refused</code></td>
+        <td data-id="Agen belum jalan atau IP Tailscale salah. Cek jendela agen dan tailscale ip -4."
+            data-en="Agent not running or wrong Tailscale IP. Check the agent window and tailscale ip -4."></td></tr>
+      <tr><td><code>401 unauthorized</code></td>
+        <td data-id="Token tidak cocok. Salin ulang dari file token.txt."
+            data-en="Token mismatch. Re-copy it from token.txt."></td></tr>
+      <tr><td data-id="Screenshot hitam" data-en="Black screenshot"></td>
+        <td data-id="Laptop terkunci/tidur. Agen butuh sesi desktop interaktif."
+            data-en="Laptop locked or asleep. The agent needs an interactive desktop session."></td></tr>
+      <tr><td data-id="Klik meleset" data-en="Clicks land wrong"></td>
+        <td data-id="Koordinat tertukar: default 0–1000, --pixel piksel mentah."
+            data-en="Mixed coordinate spaces: default 0–1000, --pixel is raw pixels."></td></tr>
+    </table>
+  </section>
+
+  <footer>
+    <span>MIT © Rangga Figo Hidayat</span>
+    <a href="https://github.com/ranggacey/muse-laptop-bridge">GitHub</a>
+    <a href="https://github.com/ranggacey/muse-laptop-bridge/blob/main/USAGE.md">USAGE.md</a>
+    <a href="https://github.com/ranggacey/muse-laptop-bridge/blob/main/SECURITY.md">Security</a>
+  </footer>
+</div>
+
+<script>
+function setLang(lang){
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-id]').forEach(el=>{
+    el.innerHTML = el.dataset[lang];
+  });
+  document.getElementById('btn-id').classList.toggle('active', lang==='id');
+  document.getElementById('btn-en').classList.toggle('active', lang==='en');
+  try{ localStorage.setItem('mlb-lang', lang); }catch(e){}
+}
+document.querySelectorAll('.copy').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    const text = btn.nextElementSibling.innerText;
+    navigator.clipboard.writeText(text).then(()=>{
+      btn.textContent = 'Copied ✓';
+      setTimeout(()=>btn.textContent='Copy', 1400);
+    });
+  });
+});
+(function(){
+  let lang = null;
+  try{ lang = localStorage.getItem('mlb-lang'); }catch(e){}
+  if(!lang) lang = (navigator.language||'id').toLowerCase().startsWith('id') ? 'id' : 'en';
+  setLang(lang);
+})();
+</script>
+</body>
+</html>

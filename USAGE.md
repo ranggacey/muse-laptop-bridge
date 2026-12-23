@@ -5,8 +5,8 @@ Let your Muse work directly on your own Windows laptop over a private
 OpenSSH, and full GUI computer use — screenshot, mouse, and keyboard — through
 a small token-authenticated agent.
 
-> **Bahasa Indonesia:** Panduan ini tersedia dalam dua bahasa.
-> [English](#english) · [Bahasa Indonesia](#bahasa-indonesia)
+> **Prefer a translate button?** Open the [docs site](https://ranggacey.github.io/muse-laptop-bridge/) and tap **ID / EN**.
+> Di file ini: [English](#english) · [Bahasa Indonesia](#bahasa-indonesia)
 
 ---
 

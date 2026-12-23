@@ -1,5 +1,9 @@
 # Muse Laptop Bridge
 
+[![Docs with EN/ID translate toggle](https://img.shields.io/badge/Docs-EN_%7C_ID_translate-4f8cff?style=for-the-badge)](https://ranggacey.github.io/muse-laptop-bridge/)
+[![English](https://img.shields.io/badge/English-README-555?style=for-the-badge)](README.md)
+[![Bahasa Indonesia](https://img.shields.io/badge/Bahasa-Indonesia-22c3a6?style=for-the-badge)](README.id.md)
+
 Let your Muse agent work directly on your own laptop over a private
 [Tailscale](https://tailscale.com/) network — terminal access via Windows
 OpenSSH, and full GUI "computer use" (screenshot, mouse, keyboard) via a
