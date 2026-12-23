@@ -25,6 +25,7 @@ python -m PyInstaller `
     --hidden-import muse_laptop_agent `
     --hidden-import muse_laptop_gui `
     --collect-submodules pystray `
+    --add-data "assets;assets" `
     app\muse_laptop_bridge_app.py
 
 Write-Host "Built dist\MuseLaptopBridge\MuseLaptopBridge.exe"

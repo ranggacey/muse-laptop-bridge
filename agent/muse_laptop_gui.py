@@ -81,6 +81,30 @@ def describe(action: str, detail: dict) -> str:
     return label + (f" · {' '.join(bits)}" if bits else "")
 
 
+def _icon_path(name: str) -> Path | None:
+    """Hand-drawn icons in assets/icons (bundled by PyInstaller --add-data)."""
+    here = Path(__file__).resolve()
+    candidates = [
+        here.parent.parent / "assets" / "icons" / f"{name}.png",
+        here.parent / "assets" / "icons" / f"{name}.png",
+        Path(getattr(sys, "_MEIPASS", "")) / "assets" / "icons" / f"{name}.png",
+    ]
+    for cand in candidates:
+        if cand.exists():
+            return cand
+    return None
+
+
+def _app_icon_path() -> Path | None:
+    here = Path(__file__).resolve()
+    for cand in (here.parent.parent / "assets" / "icon.png",
+                 here.parent / "assets" / "icon.png",
+                 Path(getattr(sys, "_MEIPASS", "")) / "assets" / "icon.png"):
+        if cand.exists():
+            return cand
+    return None
+
+
 class BridgeGui:
     """Tkinter overlay + optional tray, fed by agent audit events."""
 
@@ -92,60 +116,133 @@ class BridgeGui:
         self.token_file = token_file
         self.events: queue.Queue[tuple[str, dict]] = queue.Queue()
         state.listeners.append(lambda a, d: self.events.put((a, d)))
+        self._images = []  # keep PhotoImage refs alive
+
+        BG, CARD, CARD2 = "#0d1119", "#151c2b", "#1a2336"
+        TEXT, MUTED, TEAL, BLUE, RED = "#eef2f9", "#93a1ba", "#22c3a6", "#4f8cff", "#e5484d"
+        self._colors = dict(bg=BG, card=CARD, text=TEXT, muted=MUTED, teal=TEAL)
 
         self.root = tk.Tk()
         self.root.title("Muse Laptop Bridge")
         self.root.attributes("-topmost", True)
         self.root.overrideredirect(True)
-        self.root.configure(bg="#121722")
-        width, height = 360, 300
+        self.root.configure(bg=BG, highlightbackground="#26314a", highlightthickness=1)
+        width, height = 384, 528
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        self.root.geometry(f"{width}x{height}+{sw - width - 18}+{sh - height - 58}")
+        self.root.geometry(f"{width}x{height}+{sw - width - 18}+{sh - height - 54}")
 
+        def photo(name, size):
+            path = _icon_path(name)
+            if not path:
+                return None
+            try:
+                from PIL import Image, ImageTk  # type: ignore
+                img = ImageTk.PhotoImage(Image.open(path).resize((size, size)))
+            except Exception:
+                img = tk.PhotoImage(file=str(path)).subsample(max(1, 96 // size))
+            self._images.append(img)
+            return img
+
+        self._photo = photo
         self._drag = (0, 0)
-        header = tk.Frame(self.root, bg="#121722")
-        header.pack(fill="x", padx=12, pady=(10, 2))
-        title = tk.Label(header, text="● Muse Laptop Bridge", fg="#22c3a6",
-                         bg="#121722", font=("Segoe UI", 11, "bold"))
-        title.pack(side="left")
-        for widget in (header, title):
+
+        # Header: hand-drawn app icon + name + live status dot
+        header = tk.Frame(self.root, bg=BG)
+        header.pack(fill="x", padx=16, pady=(14, 8))
+        icon_path = _app_icon_path()
+        if icon_path:
+            try:
+                from PIL import Image, ImageTk  # type: ignore
+                avatar = ImageTk.PhotoImage(Image.open(icon_path).resize((46, 46)))
+                self._images.append(avatar)
+                tk.Label(header, image=avatar, bg=BG).pack(side="left", padx=(0, 12))
+            except Exception:
+                pass
+        titles = tk.Frame(header, bg=BG)
+        titles.pack(side="left")
+        tk.Label(titles, text="Muse Laptop Bridge", fg=TEXT, bg=BG,
+                 font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        sub = tk.Frame(titles, bg=BG)
+        sub.pack(anchor="w")
+        self.dot = tk.Canvas(sub, width=12, height=12, bg=BG, highlightthickness=0)
+        self.dot.pack(side="left", pady=2)
+        self._dot_id = self.dot.create_oval(2, 2, 10, 10, fill=TEAL, outline="")
+        self.conn_label = tk.Label(sub, text=f"Connected · v{VERSION}", fg=MUTED,
+                                   bg=BG, font=("Segoe UI", 9))
+        self.conn_label.pack(side="left", padx=(5, 0))
+        min_btn = tk.Button(header, image=photo("minimize", 18), text="—",
+                            compound="center", command=self.root.withdraw,
+                            relief="flat", bg=BG, fg=MUTED, bd=0,
+                            activebackground=CARD, cursor="hand2")
+        min_btn.pack(side="right", anchor="n")
+        for widget in (header, titles):
             widget.bind("<ButtonPress-1>", self._drag_start)
             widget.bind("<B1-Motion>", self._drag_move)
-        tk.Button(header, text="—", command=self.root.withdraw, relief="flat",
-                  bg="#121722", fg="#9aa6bd", font=("Segoe UI", 11)).pack(side="right")
 
-        self.task_label = tk.Label(self.root, text="No active task", fg="#9aa6bd",
-                                   bg="#121722", font=("Segoe UI", 9),
-                                   anchor="w", padx=12, wraplength=330, justify="left")
-        self.task_label.pack(fill="x", padx=12)
-        self.status = tk.Label(self.root, text="Waiting for Muse…", fg="#e8ecf4",
-                               bg="#171e2e", font=("Segoe UI", 12, "bold"),
-                               anchor="w", padx=12, pady=10)
-        self.status.pack(fill="x", padx=12, pady=6)
+        # Task card: who is driving, what, current step
+        task_card = tk.Frame(self.root, bg=CARD, highlightbackground="#26314a",
+                             highlightthickness=1)
+        task_card.pack(fill="x", padx=16, pady=(2, 8))
+        tk.Label(task_card, text="CURRENT TASK", fg=TEAL, bg=CARD,
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=14, pady=(10, 2))
+        self.task_label = tk.Label(task_card, text="No active task — Muse is idle",
+                                   fg=TEXT, bg=CARD, font=("Segoe UI", 10),
+                                   anchor="w", padx=14, wraplength=330, justify="left")
+        self.task_label.pack(fill="x", pady=(0, 10))
 
-        self.log = tk.Listbox(self.root, height=4, bg="#0d1119", fg="#9aa6bd",
-                              relief="flat", font=("Consolas", 9),
-                              highlightthickness=0, selectbackground="#171e2e")
-        self.log.pack(fill="both", expand=True, padx=12)
+        # Live action status
+        self.status = tk.Label(self.root, text="Waiting for Muse…", fg=TEXT,
+                               bg=CARD2, font=("Segoe UI", 12, "bold"),
+                               anchor="w", padx=14, pady=12,
+                               highlightbackground="#26314a", highlightthickness=1)
+        self.status.pack(fill="x", padx=16, pady=(0, 8))
 
-        bar = tk.Frame(self.root, bg="#121722")
-        bar.pack(fill="x", padx=12, pady=10)
-        self.pause_btn = tk.Button(bar, text="⏸ Pause", command=self._toggle_pause,
-                                   relief="flat", bg="#4f8cff", fg="white",
-                                   font=("Segoe UI", 10, "bold"), padx=12, pady=4)
-        self.pause_btn.pack(side="left")
-        tk.Button(bar, text="⏹ Stop", command=self._stop, relief="flat",
-                  bg="#e5484d", fg="white", font=("Segoe UI", 10, "bold"),
-                  padx=12, pady=4).pack(side="left", padx=(6, 0))
-        tk.Button(bar, text="💬 Chat", command=self._open_chat, relief="flat",
-                  bg="#22c3a6", fg="#0b0e14", font=("Segoe UI", 10, "bold"),
-                  padx=12, pady=4).pack(side="left", padx=(6, 0))
-        tk.Label(bar, text=f"v{VERSION} · {host}:{port}", fg="#5b6a85",
-                 bg="#121722", font=("Segoe UI", 8)).pack(side="right")
+        # Activity log
+        tk.Label(self.root, text="ACTIVITY", fg=MUTED, bg=BG,
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=16)
+        self.log = tk.Listbox(self.root, height=3, bg=BG, fg=MUTED,
+                              relief="flat", font=("Consolas", 9), bd=0,
+                              highlightthickness=0, selectbackground=CARD,
+                              activestyle="none")
+        self.log.pack(fill="both", expand=True, padx=16, pady=(2, 4))
+
+        # Controls
+        bar = tk.Frame(self.root, bg=BG)
+        bar.pack(fill="x", padx=16, pady=(4, 16))
+
+        def control(text, icon, bg, fg, command):
+            btn = tk.Button(bar, text=f" {text}", image=photo(icon, 18),
+                            compound="left", command=command, relief="flat",
+                            bg=bg, fg=fg, bd=0, cursor="hand2",
+                            activebackground=bg, activeforeground=fg,
+                            font=("Segoe UI", 10, "bold"), padx=14, pady=8)
+            btn.bind("<Enter>", lambda e: btn.config(bg="#2a3752" if bg == CARD else bg))
+            btn.bind("<Leave>", lambda e: btn.config(bg=bg))
+            return btn
+
+        self.pause_btn = control("Pause", "pause", BLUE, "white", self._toggle_pause)
+        self.pause_btn.pack(side="left", expand=True, fill="x")
+        control("Stop", "stop", RED, "white", self._stop).pack(
+            side="left", expand=True, fill="x", padx=(8, 0))
+        control("Chat", "chat", TEAL, "#0b0e14", self._open_chat).pack(
+            side="left", expand=True, fill="x", padx=(8, 0))
 
         self._ring = None
+        self._pulse = False
+        self.root.after(700, self._pulse_dot)
         self.root.after(120, self._poll)
         self._start_tray()
+
+    def _pulse_dot(self):
+        self._pulse = not self._pulse
+        color = "#e5484d" if self.state.paused else ("#22c3a6" if self._pulse else "#157a66")
+        try:
+            self.dot.itemconfig(self._dot_id, fill=color)
+            self.conn_label.config(
+                text="Paused by you" if self.state.paused else f"Connected · v{VERSION}")
+        except Exception:
+            pass
+        self.root.after(700, self._pulse_dot)
 
     # -- window dragging -------------------------------------------------
     def _drag_start(self, event):
@@ -159,7 +256,7 @@ class BridgeGui:
     # -- actions ----------------------------------------------------------
     def _stop(self):
         self.state.paused = True
-        self.pause_btn.config(text="▶ Resume")
+        self.pause_btn.config(text=" Resume", image=self._photo("play", 18))
         self.status.config(text="⏹ Stopped by you")
 
     def _open_chat(self):
@@ -169,7 +266,9 @@ class BridgeGui:
 
     def _toggle_pause(self):
         self.state.paused = not self.state.paused
-        self.pause_btn.config(text="▶ Resume" if self.state.paused else "⏸ Pause")
+        self.pause_btn.config(
+            text=" Resume" if self.state.paused else " Pause",
+            image=self._photo("play" if self.state.paused else "pause", 18))
         self.status.config(text="⏸ Paused by you" if self.state.paused else "▶ Resumed")
 
     def _flash_ring(self, x: int, y: int):
@@ -216,9 +315,9 @@ class BridgeGui:
                 if action == "click" and "x" in detail:
                     self._flash_ring(int(detail["x"]), int(detail["y"]))
                 if action == "pause":
-                    self.pause_btn.config(text="▶ Resume")
+                    self.pause_btn.config(text=" Resume", image=self._photo("play", 18))
                 if action == "resume":
-                    self.pause_btn.config(text="⏸ Pause")
+                    self.pause_btn.config(text=" Pause", image=self._photo("pause", 18))
         except queue.Empty:
             pass
         self.root.after(120, self._poll)
@@ -228,32 +327,47 @@ class BridgeGui:
         popup = tk.Toplevel(self.root)
         popup.title("Muse asks permission")
         popup.attributes("-topmost", True)
-        popup.configure(bg="#171e2e")
-        popup.geometry("380x240+{}+{}".format(
-            self.root.winfo_screenwidth() - 420,
-            self.root.winfo_screenheight() - 610))
-        tk.Label(popup, text="🛡 " + entry["title"], fg="#e8ecf4", bg="#171e2e",
-                 font=("Segoe UI", 12, "bold"), wraplength=340,
-                 justify="left").pack(anchor="w", padx=16, pady=(14, 4))
+        popup.configure(bg="#151c2b", highlightbackground="#22c3a6", highlightthickness=1)
+        popup.geometry("400x260+{}+{}".format(
+            self.root.winfo_screenwidth() - 440,
+            self.root.winfo_screenheight() - 700))
+        head = tk.Frame(popup, bg="#151c2b")
+        head.pack(fill="x", padx=18, pady=(16, 4))
+        shield = self._photo("shield", 40)
+        if shield:
+            tk.Label(head, image=shield, bg="#151c2b").pack(side="left", padx=(0, 12))
+        titles = tk.Frame(head, bg="#151c2b")
+        titles.pack(side="left")
+        tk.Label(titles, text="Muse asks permission", fg="#22c3a6", bg="#151c2b",
+                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        tk.Label(titles, text=entry["title"], fg="#eef2f9", bg="#151c2b",
+                 font=("Segoe UI", 13, "bold"), wraplength=300,
+                 justify="left").pack(anchor="w")
         if entry.get("detail"):
-            tk.Label(popup, text=entry["detail"], fg="#9aa6bd", bg="#171e2e",
-                     font=("Segoe UI", 10), wraplength=340,
-                     justify="left").pack(anchor="w", padx=16)
-        bar = tk.Frame(popup, bg="#171e2e")
-        bar.pack(side="bottom", fill="x", padx=16, pady=14)
+            tk.Label(popup, text=entry["detail"], fg="#93a1ba", bg="#151c2b",
+                     font=("Segoe UI", 10), wraplength=360,
+                     justify="left").pack(anchor="w", padx=18, pady=(6, 0))
+        bar = tk.Frame(popup, bg="#151c2b")
+        bar.pack(side="bottom", fill="x", padx=18, pady=16)
 
         def decide(value):
             entry["decision"] = value
             entry["event"].set()
             popup.destroy()
 
-        tk.Button(bar, text="✕ Deny", command=lambda: decide(False),
-                  relief="flat", bg="#e5484d", fg="white",
-                  font=("Segoe UI", 11, "bold"), padx=18, pady=6).pack(side="left")
-        tk.Button(bar, text="✓ Approve", command=lambda: decide(True),
-                  relief="flat", bg="#22c3a6", fg="#0b0e14",
-                  font=("Segoe UI", 11, "bold"), padx=18, pady=6).pack(side="right")
+        tk.Button(bar, text=" Deny", image=self._photo("deny", 18), compound="left",
+                  command=lambda: decide(False), relief="flat", bg="#e5484d",
+                  fg="white", bd=0, cursor="hand2", activebackground="#c93a3f",
+                  font=("Segoe UI", 11, "bold"), padx=20, pady=9).pack(
+                      side="left", expand=True, fill="x")
+        tk.Button(bar, text=" Approve", image=self._photo("check", 18), compound="left",
+                  command=lambda: decide(True), relief="flat", bg="#22c3a6",
+                  fg="#0b0e14", bd=0, cursor="hand2", activebackground="#1ba88c",
+                  font=("Segoe UI", 11, "bold"), padx=20, pady=9).pack(
+                      side="right", expand=True, fill="x", padx=(10, 0))
         popup.protocol("WM_DELETE_WINDOW", lambda: decide(False))
+        popup.lift()
+        popup.focus_force()
 
     # -- tray -------------------------------------------------------------
     def _start_tray(self):
@@ -262,10 +376,14 @@ class BridgeGui:
             from PIL import Image, ImageDraw  # type: ignore
         except ImportError:
             return  # tray is optional; the pill still works
-        image = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(image)
-        draw.ellipse((6, 6, 58, 58), fill=(34, 195, 166, 255))
-        draw.ellipse((24, 24, 40, 40), fill=(11, 14, 20, 255))
+        icon_file = _app_icon_path()
+        if icon_file:
+            image = Image.open(icon_file).resize((64, 64))
+        else:
+            image = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(image)
+            draw.ellipse((6, 6, 58, 58), fill=(34, 195, 166, 255))
+            draw.ellipse((24, 24, 40, 40), fill=(11, 14, 20, 255))
 
         def show(icon, item):
             self.root.after(0, self.root.deiconify)

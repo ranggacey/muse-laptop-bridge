@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0 — 2026-12-23
+
+- **UI/UX redesign**: new hand-drawn bridge icon (teal/blue on a dark tile),
+  header with the app icon + pulsing connection dot, a proper Current Task
+  card, cleaner activity log, and icon buttons (Pause/Stop/Chat) with
+  hand-drawn icons in `assets/icons/`. Approval pop-up redesigned with a
+  shield icon and larger Approve/Deny buttons. Tray uses the new icon.
+
 ## 1.5.0 — 2026-12-23
 
 - **Windows app + installer**: `app/muse_laptop_bridge_app.py` is the

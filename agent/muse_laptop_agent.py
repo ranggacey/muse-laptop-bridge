@@ -46,7 +46,7 @@ from typing import Any
 
 MAX_BODY_BYTES = 64 * 1024
 MAX_TYPE_CHARS = 10_000
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 APP_RE = re.compile(r"^[A-Za-z0-9 ._\-]{1,64}(\.exe)?$")
 KEY_RE = re.compile(r"^[a-z0-9_+\- ]{1,24}$")
 
