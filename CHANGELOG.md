@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0 — 2026-12-23
+
+- **Windows app + installer**: `app/muse_laptop_bridge_app.py` is the
+  desktop entry point (creates the token, detects the Tailscale IP, starts
+  the GUI agent — no console, no scripts). `scripts/windows/Build-Installer.ps1`
+  builds `MuseLaptopBridge.exe` with PyInstaller (onedir) and, when Inno
+  Setup 6 is present, `MuseLaptopBridge-Setup-1.5.0.exe` with Start-menu,
+  desktop and autostart shortcuts. Icon drawn in-repo (`assets/icon.ico`).
+  The exe is unsigned: SmartScreen warns on first run.
+
 ## 1.4.0 — 2026-12-23
 
 - **Presence**: Muse sets who is driving + task + current step
