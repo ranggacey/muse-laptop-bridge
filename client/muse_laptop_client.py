@@ -137,6 +137,12 @@ class LaptopClient:
     def batch(self, actions: list[dict]) -> dict:
         return self._post("/batch", {"actions": actions})
 
+    def window(self, action: str, title: str | None = None) -> dict:
+        return self._post(f"/window/{action}", {"title": title} if title else {})
+
+    def desktop(self, action: str) -> dict:
+        return self._post(f"/desktop/{action.replace('_', '-')}", {})
+
     def pause(self) -> dict:
         return self._post("/pause", {})
 
@@ -192,6 +198,12 @@ def main(argv: list[str] | None = None) -> int:
     clip.add_argument("text", nargs="?", help="omit to read, provide to set")
     open_cmd = sub.add_parser("open")
     open_cmd.add_argument("app", help="plain app name, e.g. notepad or calc.exe")
+    for name in ("focus", "close-app", "minimize", "maximize", "restore"):
+        cmd = sub.add_parser(name)
+        cmd.add_argument("title", nargs="?", help="window title (partial ok); omit = active window")
+    for name in ("desktop", "start-menu", "task-view", "desktop-folder",
+                 "new-desktop", "close-desktop", "next-desktop", "prev-desktop"):
+        sub.add_parser(name)
     batch = sub.add_parser("batch")
     batch.add_argument("json_file", help="JSON file: list of actions, or - for stdin")
 
@@ -231,6 +243,14 @@ def main(argv: list[str] | None = None) -> int:
             result = client.clipboard_set(args.text) if args.text else client.clipboard_get()
         elif args.command == "open":
             result = client.open_app(args.app)
+        elif args.command in ("focus", "close-app", "minimize", "maximize", "restore"):
+            action = "close" if args.command == "close-app" else args.command
+            result = client.window(action, args.title)
+        elif args.command in ("desktop", "start-menu", "task-view", "desktop-folder",
+                              "new-desktop", "close-desktop", "next-desktop", "prev-desktop"):
+            action = {"desktop": "show", "desktop-folder": "open_folder"}.get(
+                args.command, args.command.replace("-", "_"))
+            result = client.desktop(action)
         else:  # batch
             raw = sys.stdin.read() if args.json_file == "-" else open(args.json_file).read()
             actions = json.loads(raw)

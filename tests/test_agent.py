@@ -100,7 +100,7 @@ def test_invalid_key_rejected():
 def test_v11_windows_position_batch_open():
     with RunningAgent() as agent:
         status = agent.client.status()
-        assert status["version"] == "1.1.0"
+        assert status["version"] == "1.2.0"
         assert "batch" in status["capabilities"]
         assert agent.client.position()["normalized"] == {"x": 500, "y": 500}
         windows = agent.client.windows()["windows"]
@@ -136,3 +136,20 @@ def test_v11_clipboard_requires_opt_in():
             raise AssertionError("expected 403")
         except urllib.error.HTTPError as err:
             assert err.code == 403
+
+
+def test_v12_window_and_desktop_control():
+    with RunningAgent() as agent:
+        assert agent.client.window("focus", "Dry")["window"] == "Dry"
+        assert agent.client.window("minimize")["ok"] is True
+        assert agent.client.window("maximize", "Dry Run")["ok"] is True
+        assert agent.client.window("close", "Dry Run Window")["ok"] is True
+        for action in ("show", "start_menu", "task_view", "open_folder",
+                       "new_desktop", "next_desktop"):
+            assert agent.client.desktop(action)["ok"] is True
+        result = agent.client.batch([
+            {"action": "show_desktop"},
+            {"action": "focus", "title": "Dry"},
+            {"action": "close", "title": "Dry"},
+        ])
+        assert result == {"ok": True, "completed": 3}

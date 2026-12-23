@@ -46,7 +46,7 @@ from typing import Any
 
 MAX_BODY_BYTES = 64 * 1024
 MAX_TYPE_CHARS = 10_000
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 APP_RE = re.compile(r"^[A-Za-z0-9 ._\-]{1,64}(\.exe)?$")
 KEY_RE = re.compile(r"^[a-z0-9_+\- ]{1,24}$")
 
@@ -134,6 +134,13 @@ class DryRunBackend:
 
     def open_app(self, app: str) -> None:
         self.actions.append({"action": "open_app", "app": app})
+
+    def window_action(self, action: str, title: str | None) -> str:
+        self.actions.append({"action": f"window_{action}", "title": title})
+        return title or "Dry Run Window"
+
+    def desktop(self, action: str) -> None:
+        self.actions.append({"action": f"desktop_{action}"})
 
 
 class PyAutoGuiBackend:
@@ -258,6 +265,61 @@ class PyAutoGuiBackend:
         # Plain app names / .exe only (validated by APP_RE): no shell, no paths.
         subprocess.Popen([app], shell=False)
 
+    def _find_window(self, title: str | None):
+        import pygetwindow as gw  # type: ignore
+        if not title:
+            win = gw.getActiveWindow()
+            if win is None:
+                raise ValueError("no active window")
+            return win
+        needle = title.lower()
+        matches = [w for w in gw.getAllWindows()
+                   if needle in (w.title or "").lower() and w.width > 0]
+        if not matches:
+            raise ValueError(f"no window matching title: {title!r}")
+        # Prefer exact, then shortest title (closest match).
+        matches.sort(key=lambda w: (w.title.lower() != needle, len(w.title)))
+        return matches[0]
+
+    def window_action(self, action: str, title: str | None) -> str:
+        win = self._find_window(title)
+        if action == "focus":
+            if win.isMinimized:
+                win.restore()
+            win.activate()
+        elif action == "close":
+            win.close()
+        elif action == "minimize":
+            win.minimize()
+        elif action == "maximize":
+            win.maximize()
+        elif action == "restore":
+            win.restore()
+        else:
+            raise ValueError(f"unknown window action: {action}")
+        return win.title
+
+    def desktop(self, action: str) -> None:
+        import subprocess
+        if action == "show":
+            self.gui.hotkey("winleft", "d")       # show / hide desktop
+        elif action == "start_menu":
+            self.gui.press("winleft")              # Start menu
+        elif action == "task_view":
+            self.gui.hotkey("winleft", "tab")      # Task View (all windows/desktops)
+        elif action == "open_folder":
+            subprocess.Popen(["explorer.exe", "shell:Desktop"], shell=False)
+        elif action == "new_desktop":
+            self.gui.hotkey("winleft", "ctrl", "d")
+        elif action == "close_desktop":
+            self.gui.hotkey("winleft", "ctrl", "f4")
+        elif action == "next_desktop":
+            self.gui.hotkey("winleft", "ctrl", "right")
+        elif action == "prev_desktop":
+            self.gui.hotkey("winleft", "ctrl", "left")
+        else:
+            raise ValueError(f"unknown desktop action: {action}")
+
 
 class AgentState:
     def __init__(self, backend: Any, token: str, audit_log: Path | None,
@@ -337,7 +399,7 @@ def make_handler(state: AgentState):
                         "version": VERSION,
                         "capabilities": ["screenshot", "screenshot_region", "mouse",
                                          "keyboard", "batch", "windows", "position",
-                                         "open_app"]
+                                         "open_app", "window_control", "desktop"]
                         + (["clipboard"] if state.enable_clipboard else []),
                         "paused": state.paused,
                         "screen": {"width": width, "height": height},
@@ -475,6 +537,24 @@ def make_handler(state: AgentState):
                     raise ValueError("app must be a plain app name or .exe, no paths or shell syntax")
                 backend.open_app(app)
                 state.audit("open_app", {"app": app})
+            elif path.startswith("/window/"):
+                action = path.rsplit("/", 1)[1]
+                if action not in ("focus", "close", "minimize", "maximize", "restore"):
+                    return self._send_json(404, {"error": "not found"})
+                title = data.get("title")
+                if title is not None and not isinstance(title, str):
+                    raise ValueError("title must be a string")
+                matched = backend.window_action(action, title)
+                state.audit(f"window_{action}", {"title": matched})
+                return self._send_json(200, {"ok": True, "window": matched})
+            elif path.startswith("/desktop/"):
+                action = path.rsplit("/", 1)[1].replace("-", "_")
+                if action not in ("show", "start_menu", "task_view", "open_folder",
+                                  "new_desktop", "close_desktop",
+                                  "next_desktop", "prev_desktop"):
+                    return self._send_json(404, {"error": "not found"})
+                backend.desktop(action)
+                state.audit(f"desktop_{action}", {})
             elif path == "/batch":
                 return self._batch(data)
             elif path == "/wait":
@@ -502,6 +582,11 @@ def make_handler(state: AgentState):
                 "type": "/keyboard/type", "press": "/keyboard/press",
                 "hotkey": "/keyboard/hotkey", "wait": "/wait",
                 "open_app": "/app/open",
+                "focus": "/window/focus", "close": "/window/close",
+                "minimize": "/window/minimize", "maximize": "/window/maximize",
+                "restore": "/window/restore",
+                "show_desktop": "/desktop/show", "start_menu": "/desktop/start-menu",
+                "task_view": "/desktop/task-view",
             }
             done = 0
             for item in actions:

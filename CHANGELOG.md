@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0 — 2026-12-23
+
+- **Desktop control**: show/hide desktop (Win+D), Start menu, Task View,
+  open Desktop folder, and virtual desktops (new/close/next/prev).
+- **Window control**: focus (pick the app to drive), close, minimize,
+  maximize, restore — by partial window title, or the active window.
+- Batch actions understand `focus`, `close`, `minimize`, `maximize`,
+  `restore`, `show_desktop`, `start_menu`, `task_view`.
+
 ## 1.1.0 — 2026-12-23
 
 - **Batch actions** (`POST /batch`, client `batch actions.json`): run up to

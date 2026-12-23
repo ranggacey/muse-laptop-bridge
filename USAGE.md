@@ -107,6 +107,14 @@ Muse sees in the screenshot regardless of the real resolution. Add
 | `batch <actions.json>` | Run up to 50 actions in one request |
 | `clipboard [text]` | Read/set clipboard (agent needs `--enable-clipboard`) |
 | `screenshot f.png --region l,t,w,h` | Crop a region (pixels) for a closer look |
+| `desktop` | Show/hide the desktop (Win+D) |
+| `start-menu` | Open the Start menu |
+| `task-view` | Task View: all windows and virtual desktops |
+| `desktop-folder` | Open the Desktop folder in Explorer |
+| `new-desktop` / `close-desktop` / `next-desktop` / `prev-desktop` | Virtual desktops |
+| `focus [title]` | Bring a window to front (partial title ok) |
+| `close-app [title]` | Close a window/app (omit title = active) |
+| `minimize` / `maximize` / `restore [title]` | Window state |
 
 ### Terminal mode (SSH)
 
@@ -249,6 +257,14 @@ dengan yang Muse lihat di screenshot, berapa pun resolusi aslinya. Tambahkan
 | `batch <actions.json>` | Jalankan sampai 50 aksi dalam satu request |
 | `clipboard [teks]` | Baca/isi clipboard (agen perlu `--enable-clipboard`) |
 | `screenshot f.png --region l,t,w,h` | Potong area (piksel) buat lihat lebih dekat |
+| `desktop` | Tampilkan/sembunyikan desktop (Win+D) |
+| `start-menu` | Buka menu Start |
+| `task-view` | Task View: semua jendela dan desktop virtual |
+| `desktop-folder` | Buka folder Desktop di Explorer |
+| `new-desktop` / `close-desktop` / `next-desktop` / `prev-desktop` | Desktop virtual |
+| `focus [judul]` | Bawa jendela ke depan (judul sebagian boleh) |
+| `close-app [judul]` | Tutup jendela/aplikasi (tanpa judul = yang aktif) |
+| `minimize` / `maximize` / `restore [judul]` | Keadaan jendela |
 
 ### Mode terminal (SSH)
 
