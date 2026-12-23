@@ -3,7 +3,7 @@
 ; Then compile this file with Inno Setup 6 (ISCC.exe).
 
 #define AppName "Muse Laptop Bridge"
-#define AppVersion "1.6.0"
+#define AppVersion "1.7.0"
 #define AppPublisher "Rangga Figo Hidayat"
 #define AppExe "MuseLaptopBridge.exe"
 

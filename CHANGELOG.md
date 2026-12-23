@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.7.0 — 2026-12-23
+
+- **Qt GUI (PySide6)** replaces the tkinter pill: frameless rounded card
+  with drop shadow, slide/fade-in, animated collapse/expand, hover states,
+  pulsing status dot, drag from anywhere, ✕/Esc/right-click hides to the
+  native Qt tray, double-click collapses, animated approval dialog.
+  Single-instance and `/ui/show` behaviour unchanged; agent API unchanged.
+
+## 1.6.1 — 2026-12-23
+
+- Pill can be dragged from anywhere (not just the header), hidden with
+  the ✕ button, Esc, or right-click menu (agent keeps running, tray icon
+  brings it back), and collapsed to a mini pill with a double-click.
+
 ## 1.6.0 — 2026-12-23
 
 - **UI/UX redesign**: new hand-drawn bridge icon (teal/blue on a dark tile),

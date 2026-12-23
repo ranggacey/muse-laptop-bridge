@@ -24,7 +24,7 @@ python -m PyInstaller `
     --paths agent `
     --hidden-import muse_laptop_agent `
     --hidden-import muse_laptop_gui `
-    --collect-submodules pystray `
+    --collect-submodules PySide6 `
     --add-data "assets;assets" `
     app\muse_laptop_bridge_app.py
 

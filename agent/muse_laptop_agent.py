@@ -46,7 +46,7 @@ from typing import Any
 
 MAX_BODY_BYTES = 64 * 1024
 MAX_TYPE_CHARS = 10_000
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 APP_RE = re.compile(r"^[A-Za-z0-9 ._\-]{1,64}(\.exe)?$")
 KEY_RE = re.compile(r"^[a-z0-9_+\- ]{1,24}$")
 
@@ -332,6 +332,7 @@ class AgentState:
         self.listeners: list = []  # GUI app subscribes to audit events
         self.task: dict = {}  # who is driving, what task, current step
         self.approvals: dict = {}  # id -> {title, detail, event, decision}
+        self.ui_events: list = []  # GUI polls: "show" / "hide"
         self.lock = threading.Lock()
         self.started_at = time.time()
 
@@ -564,6 +565,9 @@ def make_handler(state: AgentState):
                     return self._send_json(404, {"error": "not found"})
                 backend.desktop(action)
                 state.audit(f"desktop_{action}", {})
+            elif path in ("/ui/show", "/ui/hide"):
+                state.ui_events.append(path.rsplit("/", 1)[1])
+                return self._send_json(200, {"ok": True})
             elif path == "/task":
                 state.task = {
                     "agent": str(data.get("agent", ""))[:60],

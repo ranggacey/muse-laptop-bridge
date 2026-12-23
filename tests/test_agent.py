@@ -100,7 +100,7 @@ def test_invalid_key_rejected():
 def test_v11_windows_position_batch_open():
     with RunningAgent() as agent:
         status = agent.client.status()
-        assert status["version"] == "1.6.0"
+        assert status["version"] == "1.7.0"
         assert "batch" in status["capabilities"]
         assert agent.client.position()["normalized"] == {"x": 500, "y": 500}
         windows = agent.client.windows()["windows"]

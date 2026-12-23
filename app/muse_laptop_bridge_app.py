@@ -41,8 +41,28 @@ def tailscale_ip() -> str:
     return "127.0.0.1"
 
 
+def already_running(token_file: Path) -> bool:
+    """Single instance: if an agent already answers, ask it to show its
+    pill and exit instead of opening a second copy."""
+    import urllib.request
+    token = token_file.read_text(encoding="ascii").strip()
+    for host in (tailscale_ip(), "127.0.0.1"):
+        try:
+            req = urllib.request.Request(
+                f"http://{host}:8765/ui/show", data=b"{}",
+                headers={"Authorization": f"Bearer {token}",
+                         "Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=2)
+            return True
+        except Exception:
+            continue
+    return False
+
+
 if __name__ == "__main__":
     state = state_dir()
+    if already_running(ensure_token(state)):
+        raise SystemExit(0)
     raise SystemExit(gui_main([
         "--host", tailscale_ip(),
         "--port", "8765",
