@@ -1,0 +1,451 @@
+#!/usr/bin/env python3
+"""
+Muse Laptop Bridge - GUI agent.
+
+Runs in the laptop owner's interactive desktop session and exposes a small,
+authenticated HTTP API over Tailscale so an AI agent (Muse) can:
+  - take screenshots,
+  - move / click / drag the mouse and scroll,
+  - type text and press hotkeys.
+
+This is the "computer use" half of the bridge: Muse sees the screen as an
+image, decides coordinates, acts, then screenshots again - the same loop a
+browser agent uses on web pages, applied to the whole desktop.
+
+Safety defaults:
+  - Bearer token required (min. 24 chars), compared in constant time.
+  - Binds to 127.0.0.1 unless told otherwise; refuses public binds unless
+    --allow-public-bind is passed explicitly. Intended bind: the laptop's
+    Tailscale IP (100.x.y.z), firewalled to 100.64.0.0/10.
+  - Visible console window; Ctrl+C stops it. POST /pause freezes actions.
+  - PyAutoGUI failsafe stays ON: slam the mouse to a screen corner to abort.
+  - Audit log records actions, never typed text or clipboard contents.
+  - Clipboard endpoints are disabled unless --enable-clipboard is passed.
+
+Run it in the interactive user session (double-click / terminal), NOT as a
+Windows service: services live in Session 0 and cannot see or control the
+desktop.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hmac
+import io
+import ipaddress
+import json
+import os
+import re
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+MAX_BODY_BYTES = 64 * 1024
+MAX_TYPE_CHARS = 10_000
+KEY_RE = re.compile(r"^[a-z0-9_+\- ]{1,24}$")
+
+# 1x1 transparent PNG, used by the dry-run backend.
+_DRY_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="
+)
+
+
+def clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
+def to_pixel(x: float, y: float, width: int, height: int, space: str) -> tuple[int, int]:
+    """Convert client coordinates to screen pixels.
+
+    space="normalized": x/y in 0..1000 across the screen (model-friendly,
+    resolution independent). space="pixel": raw pixels.
+    """
+    if space == "normalized":
+        px = clamp(float(x), 0, 1000) / 1000 * (width - 1)
+        py = clamp(float(y), 0, 1000) / 1000 * (height - 1)
+    elif space == "pixel":
+        px = clamp(float(x), 0, width - 1)
+        py = clamp(float(y), 0, height - 1)
+    else:
+        raise ValueError("coordinate_space must be 'normalized' or 'pixel'")
+    return int(round(px)), int(round(py))
+
+
+class DryRunBackend:
+    """No-op backend for tests and demos. Records every action."""
+
+    def __init__(self, width: int = 1920, height: int = 1080):
+        self.width = width
+        self.height = height
+        self.actions: list[dict[str, Any]] = []
+
+    def screen_size(self) -> tuple[int, int]:
+        return self.width, self.height
+
+    def screenshot(self, max_width: int, fmt: str) -> tuple[bytes, int, int]:
+        self.actions.append({"action": "screenshot", "max_width": max_width, "format": fmt})
+        return _DRY_PNG, 1, 1
+
+    def move(self, x: int, y: int, duration: float) -> None:
+        self.actions.append({"action": "move", "x": x, "y": y, "duration": duration})
+
+    def click(self, x: int, y: int, button: str, clicks: int) -> None:
+        self.actions.append(
+            {"action": "click", "x": x, "y": y, "button": button, "clicks": clicks}
+        )
+
+    def drag(self, x1: int, y1: int, x2: int, y2: int, duration: float) -> None:
+        self.actions.append(
+            {"action": "drag", "from": [x1, y1], "to": [x2, y2], "duration": duration}
+        )
+
+    def scroll(self, amount: int, x: int | None, y: int | None) -> None:
+        self.actions.append({"action": "scroll", "amount": amount, "x": x, "y": y})
+
+    def type_text(self, text: str, interval: float) -> None:
+        # Record length only, mirroring the audit-log privacy rule.
+        self.actions.append({"action": "type", "chars": len(text), "interval": interval})
+
+    def press(self, key: str) -> None:
+        self.actions.append({"action": "press", "key": key})
+
+    def hotkey(self, keys: list[str]) -> None:
+        self.actions.append({"action": "hotkey", "keys": keys})
+
+
+class PyAutoGuiBackend:
+    """Real desktop backend (Windows/macOS/Linux) via PyAutoGUI + mss."""
+
+    def __init__(self) -> None:
+        try:
+            import pyautogui  # type: ignore
+        except ImportError as exc:  # pragma: no cover - depends on laptop
+            raise SystemExit(
+                "pyautogui is not installed. Run: pip install -r requirements-agent.txt"
+            ) from exc
+        pyautogui.FAILSAFE = True  # mouse to a corner aborts the action
+        pyautogui.PAUSE = 0.05
+        self.gui = pyautogui
+
+    def screen_size(self) -> tuple[int, int]:
+        size = self.gui.size()
+        return int(size.width), int(size.height)
+
+    def screenshot(self, max_width: int, fmt: str) -> tuple[bytes, int, int]:
+        try:
+            import mss  # type: ignore
+            from PIL import Image  # type: ignore
+        except ImportError as exc:  # pragma: no cover
+            raise SystemExit(
+                "mss/Pillow not installed. Run: pip install -r requirements-agent.txt"
+            ) from exc
+        with getattr(mss, 'MSS', mss.mss)() as sct:
+            shot = sct.grab(sct.monitors[1])  # primary monitor
+            image = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+        if image.width > max_width:
+            ratio = max_width / image.width
+            image = image.resize((max_width, int(image.height * ratio)))
+        buffer = io.BytesIO()
+        if fmt == "jpeg":
+            image.save(buffer, format="JPEG", quality=80)
+        else:
+            image.save(buffer, format="PNG", optimize=True)
+        return buffer.getvalue(), image.width, image.height
+
+    def move(self, x: int, y: int, duration: float) -> None:
+        self.gui.moveTo(x, y, duration=duration)
+
+    def click(self, x: int, y: int, button: str, clicks: int) -> None:
+        self.gui.click(x=x, y=y, button=button, clicks=clicks, interval=0.12)
+
+    def drag(self, x1: int, y1: int, x2: int, y2: int, duration: float) -> None:
+        self.gui.moveTo(x1, y1)
+        self.gui.dragTo(x2, y2, duration=duration, button="left")
+
+    def scroll(self, amount: int, x: int | None, y: int | None) -> None:
+        if x is not None and y is not None:
+            self.gui.moveTo(x, y)
+        self.gui.scroll(amount)
+
+    def type_text(self, text: str, interval: float) -> None:
+        # write() handles ASCII fast; fall back to clipboard-free typewrite
+        # semantics by sending unicode via press for anything else is complex,
+        # so use pyautogui.write for ASCII and warn through the API otherwise.
+        if all(ord(ch) < 128 for ch in text):
+            self.gui.write(text, interval=interval)
+        else:
+            import pyperclip  # type: ignore
+
+            previous = None
+            try:
+                previous = pyperclip.paste()
+            except Exception:
+                pass
+            pyperclip.copy(text)
+            self.gui.hotkey("ctrl", "v")
+            if previous is not None:
+                time.sleep(0.15)
+                pyperclip.copy(previous)
+
+    def press(self, key: str) -> None:
+        self.gui.press(key)
+
+    def hotkey(self, keys: list[str]) -> None:
+        self.gui.hotkey(*keys)
+
+
+class AgentState:
+    def __init__(self, backend: Any, token: str, audit_log: Path | None,
+                 enable_clipboard: bool = False):
+        self.backend = backend
+        self.token = token
+        self.audit_log = audit_log
+        self.enable_clipboard = enable_clipboard
+        self.paused = False
+        self.lock = threading.Lock()
+        self.started_at = time.time()
+
+    def audit(self, action: str, detail: dict[str, Any]) -> None:
+        if not self.audit_log:
+            return
+        entry = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "action": action, **detail}
+        try:
+            with self.audit_log.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(entry) + "\n")
+        except OSError:
+            pass  # auditing must never break control
+
+
+def validate_key(key: Any) -> str:
+    if not isinstance(key, str) or not KEY_RE.match(key.lower()):
+        raise ValueError(f"invalid key name: {key!r}")
+    return key.lower()
+
+
+def make_handler(state: AgentState):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "MuseLaptopBridge/1.0"
+        protocol_version = "HTTP/1.1"
+
+        # -- helpers -----------------------------------------------------
+        def log_message(self, fmt: str, *args: Any) -> None:
+            sys.stderr.write("[agent] %s - %s\n" % (self.address_string(), fmt % args))
+
+        def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+            body = json.dumps(payload).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _authorized(self) -> bool:
+            header = self.headers.get("Authorization", "")
+            expected = f"Bearer {state.token}"
+            return hmac.compare_digest(header, expected)
+
+        def _read_json(self) -> dict[str, Any]:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_BODY_BYTES:
+                raise ValueError("request body too large")
+            raw = self.rfile.read(length) if length else b"{}"
+            data = json.loads(raw.decode("utf-8") or "{}")
+            if not isinstance(data, dict):
+                raise ValueError("JSON object expected")
+            return data
+
+        def _coords(self, data: dict[str, Any], x_key: str = "x", y_key: str = "y"):
+            width, height = state.backend.screen_size()
+            space = data.get("coordinate_space", "normalized")
+            return to_pixel(data[x_key], data[y_key], width, height, space)
+
+        # -- routing -----------------------------------------------------
+        def do_GET(self) -> None:  # noqa: N802 (http.server API)
+            if not self._authorized():
+                return self._send_json(401, {"error": "unauthorized"})
+            path = self.path.split("?", 1)[0]
+            try:
+                if path == "/health":
+                    width, height = state.backend.screen_size()
+                    return self._send_json(200, {
+                        "ok": True,
+                        "paused": state.paused,
+                        "screen": {"width": width, "height": height},
+                        "uptime_seconds": int(time.time() - state.started_at),
+                    })
+                if path == "/screenshot":
+                    return self._screenshot()
+                return self._send_json(404, {"error": "not found"})
+            except Exception as exc:  # keep the agent alive on bad input
+                return self._send_json(400, {"error": str(exc)})
+
+        def do_POST(self) -> None:  # noqa: N802
+            if not self._authorized():
+                return self._send_json(401, {"error": "unauthorized"})
+            path = self.path.split("?", 1)[0]
+            try:
+                data = self._read_json()
+                with state.lock:
+                    return self._dispatch(path, data)
+            except KeyError as exc:
+                return self._send_json(400, {"error": f"missing field: {exc.args[0]}"})
+            except Exception as exc:
+                return self._send_json(400, {"error": str(exc)})
+
+        def _screenshot(self) -> None:
+            from urllib.parse import parse_qs, urlparse
+
+            query = parse_qs(urlparse(self.path).query)
+            max_width = int(clamp(int(query.get("max_width", ["1600"])[0]), 320, 3840))
+            fmt = query.get("format", ["png"])[0].lower()
+            if fmt not in ("png", "jpeg"):
+                raise ValueError("format must be png or jpeg")
+            image, img_w, img_h = state.backend.screenshot(max_width, fmt)
+            width, height = state.backend.screen_size()
+            state.audit("screenshot", {"format": fmt, "max_width": max_width})
+            self.send_response(200)
+            self.send_header("Content-Type", f"image/{fmt}")
+            self.send_header("Content-Length", str(len(image)))
+            self.send_header("X-Screen-Width", str(width))
+            self.send_header("X-Screen-Height", str(height))
+            self.send_header("X-Image-Width", str(img_w))
+            self.send_header("X-Image-Height", str(img_h))
+            self.end_headers()
+            self.wfile.write(image)
+
+        def _dispatch(self, path: str, data: dict[str, Any]) -> None:
+            backend = state.backend
+
+            if path == "/pause":
+                state.paused = True
+                state.audit("pause", {})
+                return self._send_json(200, {"ok": True, "paused": True})
+            if path == "/resume":
+                state.paused = False
+                state.audit("resume", {})
+                return self._send_json(200, {"ok": True, "paused": False})
+            if state.paused:
+                return self._send_json(423, {"error": "agent paused by owner"})
+
+            if path == "/mouse/move":
+                x, y = self._coords(data)
+                backend.move(x, y, float(clamp(data.get("duration", 0.2), 0, 3)))
+                state.audit("move", {"x": x, "y": y})
+            elif path == "/mouse/click":
+                x, y = self._coords(data)
+                button = data.get("button", "left")
+                if button not in ("left", "right", "middle"):
+                    raise ValueError("button must be left, right, or middle")
+                clicks = int(clamp(int(data.get("clicks", 1)), 1, 3))
+                backend.click(x, y, button, clicks)
+                state.audit("click", {"x": x, "y": y, "button": button, "clicks": clicks})
+            elif path == "/mouse/drag":
+                x1, y1 = self._coords(data, "from_x", "from_y")
+                x2, y2 = self._coords(data, "to_x", "to_y")
+                backend.drag(x1, y1, x2, y2, float(clamp(data.get("duration", 0.6), 0, 5)))
+                state.audit("drag", {"from": [x1, y1], "to": [x2, y2]})
+            elif path == "/mouse/scroll":
+                amount = int(clamp(int(data["amount"]), -100, 100))
+                x = y = None
+                if "x" in data and "y" in data:
+                    x, y = self._coords(data)
+                backend.scroll(amount, x, y)
+                state.audit("scroll", {"amount": amount, "x": x, "y": y})
+            elif path == "/keyboard/type":
+                text = data["text"]
+                if not isinstance(text, str) or len(text) > MAX_TYPE_CHARS:
+                    raise ValueError(f"text must be a string up to {MAX_TYPE_CHARS} chars")
+                backend.type_text(text, float(clamp(data.get("interval", 0.01), 0, 0.5)))
+                state.audit("type", {"chars": len(text)})
+            elif path == "/keyboard/press":
+                key = validate_key(data["key"])
+                backend.press(key)
+                state.audit("press", {"key": key})
+            elif path == "/keyboard/hotkey":
+                keys = [validate_key(k) for k in data["keys"]]
+                if not 1 <= len(keys) <= 5:
+                    raise ValueError("hotkey needs 1-5 keys")
+                backend.hotkey(keys)
+                state.audit("hotkey", {"keys": keys})
+            elif path == "/wait":
+                seconds = float(clamp(float(data.get("seconds", 1)), 0, 30))
+                time.sleep(seconds)
+                state.audit("wait", {"seconds": seconds})
+            else:
+                return self._send_json(404, {"error": "not found"})
+
+            return self._send_json(200, {"ok": True})
+
+    return Handler
+
+
+def is_tailscale_ip(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host) in ipaddress.ip_network("100.64.0.0/10")
+    except ValueError:
+        return False
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Muse Laptop Bridge GUI agent")
+    parser.add_argument("--host", default=os.environ.get("MUSE_LAPTOP_BIND", "127.0.0.1"),
+                        help="Bind address. Use the laptop Tailscale IP (100.x.y.z).")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--token", default=os.environ.get("MUSE_LAPTOP_TOKEN", ""),
+                        help="Bearer token (or env MUSE_LAPTOP_TOKEN). Min 24 chars.")
+    parser.add_argument("--token-file", help="Read the token from this file instead.")
+    parser.add_argument("--audit-log", help="Append action audit entries (JSONL) here.")
+    parser.add_argument("--enable-clipboard", action="store_true",
+                        help="Reserved: enable clipboard endpoints (off by default).")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Record actions instead of controlling the desktop.")
+    parser.add_argument("--allow-public-bind", action="store_true",
+                        help="Allow binding outside loopback/Tailscale. Not recommended.")
+    args = parser.parse_args(argv)
+
+    token = args.token
+    if args.token_file:
+        token = Path(args.token_file).read_text(encoding="utf-8").strip()
+    if len(token) < 24:
+        parser.error("token required, minimum 24 characters "
+                     "(--token, --token-file, or MUSE_LAPTOP_TOKEN)")
+
+    host = args.host
+    loopback = host in ("127.0.0.1", "localhost", "::1")
+    if not loopback and not is_tailscale_ip(host) and not args.allow_public_bind:
+        parser.error(
+            f"refusing to bind {host}: use 127.0.0.1 or the Tailscale IP, "
+            "or pass --allow-public-bind if you really mean it"
+        )
+
+    backend = DryRunBackend() if args.dry_run else PyAutoGuiBackend()
+    state = AgentState(
+        backend=backend,
+        token=token,
+        audit_log=Path(args.audit_log) if args.audit_log else None,
+        enable_clipboard=args.enable_clipboard,
+    )
+    server = ThreadingHTTPServer((host, args.port), make_handler(state))
+
+    print("=" * 62)
+    print(" Muse Laptop Bridge - GUI agent is RUNNING")
+    print(f" Listening : http://{host}:{args.port}")
+    print(f" Mode      : {'DRY RUN (no real control)' if args.dry_run else 'REAL desktop control'}")
+    print(" Stop      : Ctrl+C in this window")
+    print(" Failsafe  : slam mouse to a screen corner to abort an action")
+    print("=" * 62)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped by owner.")
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

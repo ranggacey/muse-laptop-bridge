@@ -1,0 +1,19 @@
+# Never commit keys or local configuration
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+muse_laptop
+muse_laptop.pub
+.env
+.env.*
+known_hosts
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+__pycache__/
+*.pyc
