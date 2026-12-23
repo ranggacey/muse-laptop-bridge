@@ -46,7 +46,7 @@ from typing import Any
 
 MAX_BODY_BYTES = 64 * 1024
 MAX_TYPE_CHARS = 10_000
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 APP_RE = re.compile(r"^[A-Za-z0-9 ._\-]{1,64}(\.exe)?$")
 KEY_RE = re.compile(r"^[a-z0-9_+\- ]{1,24}$")
 
@@ -329,10 +329,16 @@ class AgentState:
         self.audit_log = audit_log
         self.enable_clipboard = enable_clipboard
         self.paused = False
+        self.listeners: list = []  # GUI app subscribes to audit events
         self.lock = threading.Lock()
         self.started_at = time.time()
 
     def audit(self, action: str, detail: dict[str, Any]) -> None:
+        for listener in list(self.listeners):
+            try:
+                listener(action, detail)
+            except Exception:
+                pass  # a broken GUI listener must never break control
         if not self.audit_log:
             return
         entry = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "action": action, **detail}
@@ -399,7 +405,7 @@ def make_handler(state: AgentState):
                         "version": VERSION,
                         "capabilities": ["screenshot", "screenshot_region", "mouse",
                                          "keyboard", "batch", "windows", "position",
-                                         "open_app", "window_control", "desktop"]
+                                         "open_app", "window_control", "desktop", "gui_app"]
                         + (["clipboard"] if state.enable_clipboard else []),
                         "paused": state.paused,
                         "screen": {"width": width, "height": height},

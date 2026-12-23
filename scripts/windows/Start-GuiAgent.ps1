@@ -18,7 +18,8 @@
 param(
     [int]$Port = 8765,
     [switch]$DryRun,
-    [switch]$EnableClipboard
+    [switch]$EnableClipboard,
+    [switch]$Console
 )
 
 $ErrorActionPreference = 'Stop'
@@ -51,8 +52,9 @@ if ($bind -eq '127.0.0.1') {
 }
 
 $auditLog = Join-Path $stateDir 'audit.jsonl'
+$agentScript = if ($Console) { 'agent\muse_laptop_agent.py' } else { 'agent\muse_laptop_gui.py' }
 $agentArgs = @(
-    (Join-Path $repoRoot 'agent\muse_laptop_agent.py'),
+    (Join-Path $repoRoot $agentScript),
     '--host', $bind,
     '--port', $Port,
     '--token-file', $tokenFile,
@@ -61,5 +63,5 @@ $agentArgs = @(
 if ($DryRun) { $agentArgs += '--dry-run' }
 if ($EnableClipboard) { $agentArgs += '--enable-clipboard' }
 
-Write-Host "Starting GUI agent on http://${bind}:$Port (Ctrl+C to stop)"
-& python @agentArgs
+Write-Host "Starting Muse Laptop Bridge $(if ($Console) {'console agent'} else {'GUI app'}) on http://${bind}:$Port"
+if ($Console) { & python @agentArgs } else { & pythonw @agentArgs }

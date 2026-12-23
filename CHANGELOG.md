@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 — 2026-12-23
+
+- **GUI app** (`agent/muse_laptop_gui.py`, now the default start mode):
+  floating always-on-top status pill showing what Muse is doing right now,
+  activity log, pause/resume button, click-point ring flash, and an
+  optional system-tray icon (show/hide, pause, quit). Use `-Console` on
+  `Start-GuiAgent.ps1` for the old console window.
+
 ## 1.2.0 — 2026-12-23
 
 - **Desktop control**: show/hide desktop (Win+D), Start menu, Task View,

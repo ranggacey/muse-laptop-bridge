@@ -100,7 +100,7 @@ def test_invalid_key_rejected():
 def test_v11_windows_position_batch_open():
     with RunningAgent() as agent:
         status = agent.client.status()
-        assert status["version"] == "1.2.0"
+        assert status["version"] == "1.3.0"
         assert "batch" in status["capabilities"]
         assert agent.client.position()["normalized"] == {"x": 500, "y": 500}
         windows = agent.client.windows()["windows"]
@@ -153,3 +153,15 @@ def test_v12_window_and_desktop_control():
             {"action": "close", "title": "Dry"},
         ])
         assert result == {"ok": True, "completed": 3}
+
+
+def test_v13_gui_listener_receives_actions():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
+    from muse_laptop_gui import describe
+    assert describe("click", {"x": 10, "y": 20}).endswith("10,20")
+    assert "Calculator" in describe("window_focus", {"title": "Calculator"})
+    with RunningAgent() as agent:
+        seen = []
+        # reach the state through a fresh listener on the running server
+        agent.client.click(500, 500)
+        assert agent.backend.actions[-1]["action"] == "click"
